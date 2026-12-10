@@ -1,0 +1,4 @@
+import {it,expect} from "vitest";import {activity} from "./officeActivity";import type {Work} from "./components/WorkDesk";
+const job=(state:string,running=false)=>({id:"w",state,owner:"a",contributor:"b",title:"Check release",runs:running?[{state:"running"}]:[]} as Work);
+it("animates only the employee with a recorded running job",()=>{expect(activity("a","active",[job("review",true)]).working).toBe(true);expect(activity("b","active",[job("review",true)]).working).toBe(false);expect(activity("a","active",[job("ready")]).label).toBe("Assigned")});
+it("keeps idle, held and review states distinct and ignores accepted work",()=>{expect(activity("a","active",[job("accepted")]).label).toBe("Available");expect(activity("a","active",[job("held")]).label).toBe("On hold");expect(activity("a","active",[job("review")]).label).toBe("Awaiting review");expect(activity("c","probation",[]).label).toBe("probation")});

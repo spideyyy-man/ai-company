@@ -1,0 +1,44 @@
+.palace-page {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  max-width: 960px;
+  margin-inline: auto;
+  padding: clamp(18px, 3vw, 40px);
+  color: var(--text-1);
+}
+.palace-page > h1 {
+  font: 700 clamp(24px, 3vw, 36px) var(--display);
+}
+.palace-panel { display: grid; align-content: start; gap: 14px; }
+.palace-panel h2 { font: 650 20px var(--display); }
+.palace-panel h3 { font: 650 15px var(--display); }
+.palace-panel > button { justify-self: start; }
+.palace-panel p, .palace-panel label, .palace-panel li { color: var(--text-2); overflow-wrap: anywhere; }
+.palace-panel small { color: var(--text-3); }
+.palace-panel fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-width: 620px;
+}
+.palace-panel fieldset > button { justify-self: start; }
+.palace-panel label { display: grid; gap: 5px; }
+.palace-panel input, .palace-panel textarea, .palace-panel select {
+  color: var(--text-1);
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+.palace-panel textarea { resize: vertical; min-height: 4em; }
+.palace-panel input[type="color"] { width: 64px; height: 36px; padding: 3px; }
+.palace-panel details { border-block-start: 1px solid var(--border); padding-block-start: 12px; }
+.palace-panel summary { cursor: pointer; }
+.palace-panel ol, .palace-panel ul { display: grid; gap: 8px; }
+.palace-panel ol li { border-inline-start: 2px solid var(--border-strong); padding-inline-start: 12px; margin-block-start: 10px; }
+.palace-panel button:focus-visible, .palace-panel summary:focus-visible,
+.palace-panel input:focus-visible, .palace-panel textarea:focus-visible, .palace-panel select:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}

@@ -1,0 +1,5 @@
+use rusqlite::{Connection,Result};
+fn init(mut c:Connection)->Result<Connection>{c.busy_timeout(std::time::Duration::from_secs(5))?;c.execute_batch("PRAGMA foreign_keys=ON;")?;let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let ver:i64=tx.query_row("PRAGMA user_version",[],|r|r.get(0))?;
+if ver==0{for sql in [include_str!("base.sql"),include_str!("palace_worlds.sql"),include_str!("palace_registry.sql"),include_str!("palace_workforce.sql"),include_str!("palace_work.sql"),include_str!("palace_policy.sql"),include_str!("palace_local.sql"),include_str!("palace_skills.sql"),include_str!("company.sql")]{tx.execute_batch(sql)?}tx.execute_batch("PRAGMA application_id=1095320399;PRAGMA user_version=1;")?}else if ver!=1||tx.query_row("PRAGMA application_id",[],|r|r.get::<_,i64>(0))?!=1095320399{return Err(rusqlite::Error::InvalidQuery)};tx.commit()?;Ok(c)}
+pub fn open(p:&std::path::Path)->Result<Connection>{init(Connection::open(p)?)}
+#[cfg(test)]pub fn memory()->Connection{init(Connection::open_in_memory().unwrap()).unwrap()}
