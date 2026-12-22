@@ -1,0 +1,49 @@
+.pal-workforce .linked-work,
+.pal-workforce .pw-assignment {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:var(--space-3);
+  padding:var(--space-4);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  background:var(--surface-1);
+  overflow-wrap:anywhere;
+}
+.pal-workforce .pw-assignment .linked-work {background:var(--canvas)}
+.linked-work>details {padding:0;border:none}
+.linked-work summary {font-weight:600}
+.linked-work ul {margin:12px 0 0;padding:0;list-style:none}
+.linked-work li {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.linked-work svg {flex-shrink:0}
+.pal-workforce .work-location {display:flex;align-items:center;gap:8px;flex-wrap:wrap;scroll-margin-top:14px}
+.pal-workforce .work-location:focus {outline:2px solid var(--focus);outline-offset:4px}
+.pal-workforce .work-location strong {font-size:16px}
+.pal-workforce .work-location>* {min-width:0;overflow-wrap:anywhere}
+.pal-workforce .pw-assignment header h5 {font-size:17px;overflow-wrap:anywhere}
+.pal-workforce .pw-assignment header span {border-radius:6px;background:var(--surface-2);padding:3px 8px;font-size:13px}
+.pal-workforce .pw-nav button[aria-pressed=true] {background:var(--surface-2)}
+.pal-workforce .pw-assignment fieldset:not(.pw-form) {display:grid;gap:12px}
+.pal-workforce .pw-assignment fieldset:not(.pw-form) button {justify-self:start}
+.desk-heading,.desk-shortcuts {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.desk-heading {justify-content:space-between;margin-bottom:4px}
+.desk-heading small {display:block;margin-top:5px;color:var(--text-2)}
+.desk-intake,.desk-execute {min-width:0;scroll-margin-top:16px}
+.desk-intake {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:14px;padding-top:20px;border-top:1px solid var(--border)}
+.desk-intake:focus-visible,.desk-execute:focus-visible {outline:2px solid var(--focus);outline-offset:3px}
+.pal-workforce .pw-assignment .desk-title h5 {font:600 18px/1.35 var(--display);margin:0}
+.pal-workforce .pw-assignment .desk-title span {background:none;padding:0}
+.pal-workforce .desk-title span:is([data-phase=blocked],[data-phase=review],[data-phase=held]) {color:var(--warning)}
+.pw-assignment > .desk-title + p {margin:0;color:var(--text-2);font-size:14px}
+.pw-assignment > .assignment-contract {padding-block:10px;border-top:1px solid var(--border)}
+.pw-assignment > details {margin:0;padding:10px 0 0;border:0;border-top:1px solid var(--border)}
+.pw-assignment > details summary {cursor:pointer;font-size:14px}
+.desk-execute .connect-surface {background:var(--surface-1);color:var(--text-1)}
+.desk-execute .connect-surface fieldset {border:0;padding:0}
+.desk-execute .connect-form-grid label {display:grid;align-content:start;gap:6px;min-width:0}
+.desk-execute .connect-form-grid button {align-self:end;justify-self:start}
+.desk-execute .connect-form-grid legend {margin-bottom:12px;padding:0}
+.desk-shortcuts .company-button {white-space:normal}
+@media(max-width:560px){
+  .pal-workforce .linked-work,.pal-workforce .pw-assignment {padding:var(--space-3)}
+  .pal-workforce .linked-work .company-button {width:100%}
+}

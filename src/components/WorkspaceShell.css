@@ -1,0 +1,130 @@
+.palace-page .company-masthead {
+  gap:12px;
+  padding-block-end:12px;
+}
+.company-masthead h1 svg {
+  box-sizing:content-box;
+  padding:7px;
+  border-radius:10px;
+  background:color-mix(in srgb,var(--accent) 13%,transparent);
+}
+.company-masthead .company-switcher .company-button { font-size:14px; }
+.company-workspace > .workspace-body[hidden],
+.company-workspace > .company-settings[hidden] {display:none}
+.palace-page .company-workspace {gap:12px}
+.company-workspace .workspace-identity {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  flex:1 1 12rem;
+}
+.workspace-identity small {color:var(--warning)}
+.company-workspace .workspace-identity h2 {
+  display:flex;
+  align-items:center;
+  flex:0 1 auto;
+  font-size:clamp(21px,2vw,28px);
+  letter-spacing:-.035em;
+}
+.workspace-identity h2 .profile-chip {
+  flex:none;
+  width:5px;
+  height:1em;
+  border-radius:3px;
+  margin-inline-end:10px;
+}
+.company-workspace > .company-settings {
+  padding-block-start:12px;
+  margin-block-start:0;
+}
+.workspace-body > .pal-workforce {
+  position:relative;
+  margin:0;
+  border:none;
+  padding:0;
+  grid-template-columns:minmax(0,1fr);
+  gap:16px;
+}
+.workspace-body .pw-heading h3 {
+  position:absolute;
+  width:1px;
+  height:1px;
+  overflow:hidden;
+  clip-path:inset(50%);
+}
+.workspace-body .pw-nav {
+  display:flex;
+  gap:4px;
+  border-bottom:1px solid var(--border);
+}
+.workspace-body .pal-workforce .pw-nav button {
+  justify-content:center;
+  padding:10px 14px;
+  background:transparent;
+  color:var(--text-2);
+  border:0;
+  border-radius:7px 7px 0 0;
+  min-height:42px;
+}
+.workspace-body .pw-nav button svg {flex:none}
+.workspace-body .pal-workforce .pw-nav button:hover {background:var(--surface-2)}
+.workspace-body .pal-workforce .pw-nav button[aria-pressed=true] {
+  background:color-mix(in srgb,var(--accent) 9%,transparent);
+  box-shadow:inset 0 -2px var(--accent);
+  font-weight:650;
+}
+.workspace-body .pw-nav button:focus-visible {outline-offset:-2px}
+.company-workspace .workspace-identity h2:focus,
+.company-workspace .company-settings .settings-title h3:focus {
+  outline:none;
+  text-decoration:underline;
+  text-decoration-color:var(--focus);
+  text-decoration-thickness:2px;
+  text-underline-offset:5px;
+}
+@media(forced-colors:active){
+  .company-workspace .workspace-identity h2:focus,
+  .company-workspace .company-settings .settings-title h3:focus {outline:2px solid Highlight}
+}
+@media(min-width:1080px){
+  .workspace-body .pw-heading {position:absolute;right:0;top:0;height:42px}
+  .workspace-body .pw-nav {padding-inline-end:220px}
+}
+@media(max-width:1079px){
+  .workspace-body .pw-heading {margin-block-end:-9px}
+}
+@media(max-width:840px){
+  .workspace-body .pw-nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .workspace-body .pal-workforce .pw-nav button {padding:7px 4px;border-radius:6px}
+}
+@media(max-width:540px){
+  .palace-page:has(.company-workspace) {padding-block-start:10px;gap:8px}
+  .palace-page .company-masthead:has(.company-switcher) {display:grid;grid-template-columns:minmax(0,1fr);padding-block-end:8px}
+  .company-masthead:has(.company-switcher) h1 {
+    grid-area:1/1;
+    align-self:start;
+    justify-self:start;
+    font-size:16px;
+    min-height:36px;
+    gap:6px;
+  }
+  .company-masthead:has(.company-switcher) h1 svg {padding:4px}
+  .company-masthead .company-switcher {grid-area:1/1;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .company-masthead .company-switcher label {grid-column:2;display:block;font-size:0}
+  .company-masthead .company-switcher select {font-size:14px;min-height:36px;padding-block:5px}
+  .company-masthead .company-switcher button {padding:5px;min-height:36px}
+  .palace-page .company-workspace {gap:2px}
+  .company-workspace .workspace-heading .company-button {padding-inline:0;font-size:13px}
+  .company-workspace .workspace-identity {flex-basis:8rem}
+  .workspace-body .pal-workforce {gap:12px}
+  .workspace-body .pw-heading {margin-block-end:-6px}
+  .workspace-body .pw-nav {gap:2px}
+  .workspace-body .pal-workforce .pw-nav button {min-height:36px;padding:5px 2px;font-size:13px}
+  .workspace-body .pw-nav button svg {display:none}
+}
+@media(max-width:360px){
+  .workspace-body .pw-nav {grid-template-columns:.73fr 1fr 1.12fr}
+  .workspace-body .pal-workforce .pw-nav button {font-size:12px}
+  .company-masthead:has(.company-switcher) h1 {font-size:15px}
+}

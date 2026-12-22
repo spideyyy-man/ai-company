@@ -1,0 +1,121 @@
+.people-list, .people-edit, .people-profile, .people-depts {
+  min-width: 0;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.people-list, .people-profile { display: grid; gap: 16px; grid-template-columns: minmax(0,1fr) }
+.people-title, .person-identity { display: flex; align-items: center; gap: 12px }
+.people-title h4, .people-profile h4 { margin: 0; font: 650 20px/1.3 var(--display) }
+.people-title span, .people-columns, .people-profile small, .people-depts summary span {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.people-list .pw-bar { align-items: end }
+.people-list .pw-bar label { display: grid; gap: 6px; flex: 1 1 260px; max-width: 32rem; min-width: 0 }
+.people-list input[type=search] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  background: var(--surface-1);
+  color: var(--text-1);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  padding: 10px 13px;
+  font: inherit;
+}
+.people-list .pw-directory {
+  grid-template-columns: minmax(0,1fr);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  gap: 0;
+  background: var(--surface-1);
+}
+.people-list .people-columns, .people-list .pw-directory button.pw-person:not(.primary-btn):not(.text-btn) {
+  display: grid;
+  grid-template-columns: minmax(0,2fr) minmax(0,1.35fr) 104px 112px;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  white-space: normal;
+}
+.people-list .people-columns { background: var(--surface-2); border-radius: 14px 14px 0 0; font-weight: 600 }
+.people-list .pw-directory button.pw-person:not(.primary-btn):not(.text-btn) {
+  border-top: 1px solid var(--border);
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.people-list .pw-directory button.pw-person:not(.primary-btn):not(.text-btn):last-child { border-radius: 0 0 14px 14px }
+.people-list .pw-directory button.pw-person:not(.primary-btn):not(.text-btn):hover { background: var(--surface-3) }
+.people-list :focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; z-index: 1 }
+.person-identity > :nth-child(2) { display: grid; gap: 2px; min-width: 0 }
+.person-identity strong { font-size: 15px }
+.person-identity > span span, .people-profile p { color: var(--text-2) }
+.person-initials {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  color: var(--accent-text);
+  background: color-mix(in srgb,var(--accent-strong) 14%,var(--surface-1));
+  font-weight: 650;
+}
+.people-state {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  text-transform: capitalize;
+  font-size: 13px;
+  font-weight: 600;
+}
+.people-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--text-2) }
+.people-state[data-status=active]::before { background: #36a580 }
+.people-state[data-status=probation]::before { background: #d49b3b }
+.people-state[data-status=suspended]::before { background: #d36d59 }
+.people-load { display: grid; gap: 3px; font-variant-numeric: tabular-nums; font-size: 13px }
+.people-load span span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.people-load meter { width: 100%; height: 9px }
+.people-load meter::-webkit-meter-bar { background: var(--surface-3); border: 0 }
+.people-load meter::-webkit-meter-optimum-value { background: var(--accent-strong); border-radius: 4px }
+.people-profile { background: var(--surface-2); padding: clamp(14px,3%,24px); border-radius: 14px; gap: 12px }
+.people-profile .person-identity { flex-wrap: wrap }
+.people-profile .person-initials { width: 46px; height: 46px }
+.people-profile .people-state { margin-inline-start: auto }
+.people-profile p { white-space: pre-wrap; line-height: 1.6; margin: 4px 0 0 }
+.people-profile small { border-bottom: 1px solid var(--border); padding-bottom: 12px }
+.pal-workforce .people-edit fieldset.pw-form { min-width: 0; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px }
+.people-edit .pw-form > :not(label), .people-edit .pw-form > label:has(textarea) { grid-column: 1/-1 }
+.people-edit .pw-form > button { justify-self: start }
+.people-edit .pw-form > label { min-width: 0; display: grid; gap: 6px }
+.people-edit .pw-form :is(input,textarea,select) { min-width: 0; width: 100%; box-sizing: border-box }
+.people-create label, .people-depts label { display: grid; gap: 6px; min-width: 0; flex: 1 1 200px }
+.people-create input, .people-depts :is(input,select) { box-sizing: border-box; width: 100%; min-width: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-1); border: 1px solid var(--border-strong); color: var(--text-1) }
+.people-depts { border: 1px solid var(--border); background: var(--surface-1); border-radius: 14px }
+.people-depts > p, .people-depts details { padding: 0 16px; margin: 0; border: 0; background: transparent }
+.people-depts details + details { border-top: 1px solid var(--border) }
+.people-depts summary { display: flex; gap: 12px; align-items: center; padding: 15px 0; cursor: pointer; font-size: 15px }
+.people-depts summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--text-2); border-bottom: 2px solid var(--text-2); transform: rotate(45deg); flex: none }
+.people-depts [open] summary::after { transform: rotate(225deg) }
+.people-depts summary span { margin-left: auto; flex-shrink: 0; max-width: 45% }
+.people-depts form { padding-bottom: 16px }
+.people-depts + section { min-width: 0; overflow-wrap: anywhere }
+.people-depts + section > details { overflow-x: auto }
+@container (max-width: 650px) {
+  .people-list .people-columns { display: none }
+  .people-list .pw-directory button.pw-person:not(.primary-btn):not(.text-btn) {
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+    gap: 8px;
+    padding: 14px;
+  }
+  .people-list .pw-directory button.pw-person:nth-child(2) { border-top: 0 }
+  .people-list .person-identity, .people-list .pw-person > :nth-child(2) { grid-column: 1/-1 }
+  .people-list .pw-person > :nth-child(2) { font-size: 13px; color: var(--text-2) }
+  .people-load span span { position: static; clip-path: none }
+  .pal-workforce .people-edit fieldset.pw-form { grid-template-columns: minmax(0,1fr) }
+}

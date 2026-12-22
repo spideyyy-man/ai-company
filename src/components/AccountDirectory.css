@@ -1,0 +1,41 @@
+.company-connections { min-width:0; container-type:inline-size; }
+.company-connections > h4 { margin: 24px 0 8px; font-size:16px; }
+.company-connections > p { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:12px; overflow-wrap:anywhere; }
+.company-connections .account-directory { font-family:inherit; grid-template-columns:minmax(0,1fr); gap:18px; }
+.account-heading, .account-heading button { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.account-heading { justify-content:space-between; }
+.account-directory .account-providers { padding:0; border:0; }
+.account-providers > legend { padding:0; margin-bottom:8px; }
+.provider-directory-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+.account-directory .provider-directory-grid button:not(.primary-btn) {
+  display:block; min-width:0; text-align:left; padding:11px 12px; overflow-wrap:anywhere;
+  border:1px solid var(--border); background:var(--surface-3);
+}
+.account-directory .provider-directory-grid button[aria-pressed="true"]:not(.primary-btn) {
+  border-color:#89cbbb; color:#bcf3e3; background:#183535;
+}
+.provider-directory-grid span { display:flex; align-items:center; justify-content:space-between; gap:4px; }
+.provider-directory-grid svg { flex:none; }
+.provider-directory-grid small { display:block; margin-top:5px; color:var(--text-2); font-size:12px; font-weight:400; }
+.account-directory .account-state { color:#eec895; margin-inline-start:8px; font-weight:500; }
+.account-directory .account-state[data-status="connected"] { color:#9be0c6; }
+.company-connections .account-directory .connect-form-grid { align-items:end; grid-template-columns:repeat(3,minmax(0,1fr)) auto; }
+.account-directory .connect-form-grid label { display:grid; min-width:0; gap:6px; }
+.account-directory .connect-form-grid button { min-height:40px; }
+@container (max-width: 870px) {
+  .company-connections .account-directory .connect-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@container (max-width: 680px) {
+  .provider-directory-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .company-connections .account-directory .connect-form-grid { grid-template-columns:minmax(0,1fr); }
+}
+@container (max-width: 350px) {
+  .account-directory .provider-directory-grid button:not(.primary-btn) { padding:9px 6px; font-size:13px; }
+}
+.account-directory details { margin-block: .6rem; }
+.account-directory summary { cursor: pointer; overflow-wrap: anywhere; }
+.account-directory code, .provider-output { font-family: "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
+.provider-output { white-space: pre-wrap; overflow: auto; max-height: 28rem; }
+.account-directory .model-catalog { display: grid; max-height: 19rem; overflow-y: auto; }
+.account-directory .model-catalog label { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; padding-block: .25rem; }
+.account-directory .model-catalog input { width: auto; }

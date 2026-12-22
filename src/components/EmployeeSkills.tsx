@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent} from "react";
-import {invoke} from "@tauri-apps/api/core";
+import { ipc as invoke } from "../connectIpc";
 import {errorMessage} from "../api";
 import type {Employee} from "./Workforce";
 interface Check {id:string; title:string; rubric:string; threshold:number; required:boolean; withdrawn:string; attempts:{id:number;revision:number;score:number;evidence:string;created:string}[]}

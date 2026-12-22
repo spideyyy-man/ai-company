@@ -1,9 +1,39 @@
-import {useEffect,useMemo} from "react";
-import {CanvasTexture,RepeatWrapping,SRGBColorSpace} from "three";
+import {useEffect,useMemo,useState} from "react";
+import {CanvasTexture,MirroredRepeatWrapping,RepeatWrapping,SRGBColorSpace,Texture,TextureLoader} from "three";
 import {Box} from "./OfficePrimitives";
+
+// Share the decoded image and GPU source. Each room needs its own UV transform.
+let carpetSource: Promise<Texture | null> | undefined;
+function loadCarpet(){
+ return carpetSource ??= new TextureLoader().loadAsync("/palace/heather-carpet.webp")
+  .catch(() => { carpetSource=undefined; return null; });
+}
+
+function useCarpet(width:number){
+ const [source,setSource]=useState<Texture | null>(null);
+ useEffect(()=>{
+  let active=true;
+  loadCarpet().then(image=>{if(active)setSource(image)});
+  return ()=>{active=false};
+ },[]);
+ const carpet=useMemo(()=>{
+  if(!source)return null;
+  const map=source.clone();
+  map.colorSpace=SRGBColorSpace;
+  map.wrapS=map.wrapT=MirroredRepeatWrapping;
+  // 60 cm of weave along both axes, even for non-integer room widths.
+  map.repeat.set((width-.08)/.6,6.16/.6);
+  map.anisotropy=4;
+  return map;
+ },[source,width]);
+ useEffect(()=>()=>carpet?.dispose(),[carpet]);
+ return carpet;
+}
+
 export function RoomFinish({width,accent}:{width:number;accent:string}){
+ const carpet=useCarpet(width);
  const texture=useMemo(()=>{const c=document.createElement("canvas");c.width=256;c.height=128;const g=c.getContext("2d")!;g.fillStyle="#878780";g.fillRect(0,0,256,128);for(let i=0;i<128;i++){g.fillStyle=i%3?"#54595655":"#a9aaa488";g.fillRect(0,i,256,.7)}for(let i=0;i<256;i+=2){g.fillStyle="#76797480";g.fillRect(i,0,.6,128)}g.strokeStyle="#696d67";g.strokeRect(0,0,255,127);const t=new CanvasTexture(c);t.wrapS=t.wrapT=RepeatWrapping;t.repeat.set(width,6);t.colorSpace=SRGBColorSpace;return t},[width]);useEffect(()=>()=>texture.dispose(),[texture]);
- return <><mesh receiveShadow rotation-x={-Math.PI/2} position-y={.009}><planeGeometry args={[width-.08,6.16]}/><meshStandardMaterial map={texture} roughness={.94}/></mesh>
+ return <><mesh receiveShadow rotation-x={-Math.PI/2} position-y={.009}><planeGeometry args={[width-.08,6.16]}/><meshStandardMaterial map={carpet ?? texture} roughness={.94}/></mesh>
  {[-1,1].map(k=><group key={k}>
  <Box p={[k*(width/2-.05),.23,0]} s={[.1,.46,6.3]} c={accent}/>
  <mesh position={[k*(width/2-.04),1.70,0]}><boxGeometry args={[.025,2.46,6.17]}/><meshStandardMaterial color="#a9cfc9" transparent opacity={.095} depthWrite={false} roughness={.17}/></mesh>

@@ -54,7 +54,7 @@ fn save(c: &Connection, w: &str, a: Area) -> R<()> {
     if old.is_some_and(|x| x.1 == a.department && x.2 == mandate && x.3 == skill) {
         return Ok(());
     }
-    tx.execute("INSERT INTO company_areas VALUES(?1,?2,?3,?4,?5,1) ON CONFLICT(project_id) DO UPDATE SET department_id=excluded.department_id,mandate=excluded.mandate,skill=excluded.skill,revision=revision+1",params![w,a.project,a.department,mandate,skill]).map_err(err)?;
+    tx.execute("INSERT INTO company_areas VALUES(?1,?2,?3,?4,?5,1) ON CONFLICT(world_id,project_id) DO UPDATE SET department_id=excluded.department_id,mandate=excluded.mandate,skill=excluded.skill,revision=revision+1",params![w,a.project,a.department,mandate,skill]).map_err(err)?;
     tx.execute("UPDATE palace_work SET state='held',revision=revision+1,reason='Work area changed. Review the new mandate before handoff.' WHERE world_id=?1 AND project_id=?2 AND state IN ('ready','review')",[w,&a.project]).map_err(err)?;
     tx.commit().map_err(err)
 }
@@ -115,6 +115,21 @@ mod company_tests {
         }
     }
     #[test]
+    fn shared_project_areas_are_isolated_on_unlink() {
+        let c = fixture();
+        c.execute_batch("INSERT INTO palace_world_projects(world_id,project_id) VALUES('z','p');
+            INSERT INTO company_areas(world_id,project_id,department_id,mandate,skill,revision) VALUES
+              ('w','p','d','First company','',1),('z','p','d','Second company','',1);").unwrap();
+        assert!(c.execute_batch(include_str!("company_project_v9_down.sql")).is_err());
+        assert!(c.is_autocommit());
+        c.execute("DELETE FROM palace_world_projects WHERE world_id='w' AND project_id='p'", []).unwrap();
+        let remaining: (i64,String) = c.query_row("SELECT count(*),mandate FROM company_areas WHERE world_id='z' AND project_id='p'", [], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+        assert_eq!(remaining, (1, "Second company".into()));
+        assert_eq!(c.query_row("SELECT count(*) FROM projects WHERE id='p'",[],|r| r.get::<_,i64>(0)).unwrap(),1);
+        assert_eq!(c.query_row("SELECT count(*) FROM company_areas WHERE world_id='w'",[],|r| r.get::<_,i64>(0)).unwrap(),0);
+        assert!(c.prepare("PRAGMA foreign_key_check").unwrap().query([]).unwrap().next().unwrap().is_none());
+    }
+    #[test]
     fn covered_owner_and_cross_team_contributor() {
         let c = fixture();
         save(&c, "w", rule(0, "")).unwrap();
@@ -133,14 +148,35 @@ mod company_tests {
     }
     #[test]
     fn changing_responsibility_holds_only_open_records_and_keeps_history() {
-        let c=fixture();
+        let c = fixture();
         c.execute_batch("INSERT INTO palace_work(world_id,id,project_id,title,criteria,owner,original_request,state) VALUES('w','open','p','Brief','Status','a','open','review'),('w','done','p','Prior','Status','a','done','accepted');").unwrap();
-        save(&c,"w",rule(0,"Review")).unwrap();
-        let state=|id:&str|c.query_row("SELECT state,revision FROM palace_work WHERE id=?1",[id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?))).unwrap();
-        assert_eq!(state("open"),("held".into(),2));assert_eq!(state("done"),("accepted".into(),1));
-        save(&c,"w",rule(1,"Review")).unwrap();
-        assert_eq!(c.query_row("SELECT revision FROM company_areas",[],|r|r.get::<_,i64>(0)).unwrap(),1);
-        assert_eq!(c.query_row("SELECT count(*) FROM palace_work_events WHERE work_id='open'",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        save(&c, "w", rule(0, "Review")).unwrap();
+        let state = |id: &str| {
+            c.query_row(
+                "SELECT state,revision FROM palace_work WHERE id=?1",
+                [id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(state("open"), ("held".into(), 2));
+        assert_eq!(state("done"), ("accepted".into(), 1));
+        save(&c, "w", rule(1, "Review")).unwrap();
+        assert_eq!(
+            c.query_row("SELECT revision FROM company_areas", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            c.query_row(
+                "SELECT count(*) FROM palace_work_events WHERE work_id='open'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            2
+        );
     }
     #[test]
     fn stale_scope_and_department_archive() {

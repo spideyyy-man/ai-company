@@ -1,47 +1,121 @@
-import { useRef, type FormEvent } from "react";
+import {AssignmentContract,checkedContract,ContractFields} from "./AssignmentContract.tsx";
+import {blockers,type AssignmentDetails} from "./assignmentContract";
+import { ExecutionDesk } from './ExecutionDesk';
+import {StagePlanner} from "./StagePlanner";
+import {GeminiHandoff} from "./GeminiHandoff";
+import {Button,Field} from "./CompanyControls";
+import {AssignmentRuns,type CrossLinks} from "./WorkNavigation";
+import { Activity, useState, useRef, type FormEvent } from "react";
 import {DirectorBrief} from "./DirectorBrief";
 import type { Employee } from "./Workforce";
+import {incompleteArtifact} from "./runHistory";
 
-export interface Work {id:string;project:string;title:string;criteria:string;owner:string;contributor:string|null;state:string;revision:number;reason:string;
+export interface Work {details?:AssignmentDetails|null;blockedBy?:string[];id:string;project:string;title:string;criteria:string;owner:string;contributor:string|null;state:string;revision:number;reason:string;
+  stages?:{departmentId:string;owner:string;title:string;position:number;state:string}[];
   runs:{state:string;reason:string;created:string}[];
   deliveries:{version:number;content:string;created:string;author:string;adapter:string;model:string}[];events:{state:string;reason:string;created:string}[]}
-type Act=(cmd:string,args:Record<string,unknown>,message:string,done?:()=>void)=>Promise<void>;
-export function WorkDesk({projects,employees,board,archived,busy,act,departments=[]}:{departments?:{id:string;name:string}[];projects:{id:string;name:string}[];employees:Employee[];board:Work[];archived:boolean;busy:boolean;act:Act}){
+export type DeskAction=(cmd:string,args:Record<string,unknown>,message:string,done?:()=>void)=>Promise<void>;
+export function WorkDesk({worldId,projects,employees,board,archived,busy,act,departments=[],departmentId,links,focusedId}:{links?:CrossLinks;focusedId?:string;worldId:string;departmentId?:string;departments?:{id:string;name:string}[];projects:{id:string;name:string;folder?:string|null}[];employees:Employee[];board:Work[];archived:boolean;busy:boolean;act:DeskAction}){
+  const [proposal,propose]=useState<{project:string;brief:string}>();
   const brief=useRef<HTMLFormElement>(null);
+  const intake=useRef<HTMLDivElement>(null);
+  const execution=useRef<HTMLDivElement>(null);
   const request=useRef(crypto.randomUUID());
-  const eligible=employees.filter(e=>e.status==="active");
+  const eligible=employees.filter(e=>e.status==="active"&&(!departmentId||e.departmentId===departmentId));
   const options=eligible.map(e=><option key={e.id} value={e.id}>{e.name} · {e.role}</option>);
   const name=(id:string)=>employees.find(e=>e.id===id)?.name??id;
   function data(e:FormEvent<HTMLFormElement>){e.preventDefault();return Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>}
   function action(w:Work,kind:string,extra:Record<string,unknown>={}){return act("palace_work_action",{id:w.id,action:{kind,revision:w.revision,...extra}},"Work updated.")}
-  return <section className="pw-desk"><h4>Department intake</h4>
+  const visible=departmentId?board.filter(w=>
+    w.stages?.some(stage=>stage.departmentId===departmentId)||employees.some(e=>e.departmentId===departmentId&&(e.id===w.owner||e.id===w.contributor))):board;
+  const teamName=(id:string)=>departments.find(d=>d.id===id)?.name??"Archived department";
+  const tools=<Activity mode={focusedId?"hidden":"visible"}>
+    <div className="desk-intake" ref={intake} tabIndex={-1}><h4>Department intake</h4>
+    {!archived&&!departmentId&&<StagePlanner key={worldId} {...{worldId,proposal,board,projects,departments,employees,busy,act}}/>}
     <p>Delegate a project status brief. The local report reads the project's saved status and task counts. You review each version against your criteria.</p>
     {!archived&&(!projects.length||!eligible.length?<p>Assign a project to this world and activate an employee to delegate a brief.</p>:
-    <><DirectorBrief {...{employees,departments,projects,board}} apply={(title,criteria,owner,project)=>{const form=brief.current;if(!form)return;for(const [key,value] of Object.entries({title,criteria,owner,project})){const field=form.elements.namedItem(key);if(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement)field.value=value}}}/><form ref={brief} onSubmit={e=>{const f=data(e),form=e.currentTarget;void act("palace_delegate",{id:request.current,contract:{...f,contributor:f.contributor||null}},
-      "Brief delegated.",()=>{request.current=crypto.randomUUID();form.reset()})}}><fieldset disabled={busy} className="pw-form"><legend>New brief</legend>
-      <label>Project<select name="project">{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-      <label>Brief title<input name="title" maxLength={200} required/></label>
-      <label>Accountable owner<select name="owner" required>{options}</select></label><label>Contributor<select name="contributor"><option value="">None</option>{options}</select></label>
-      <label>Acceptance criteria<textarea name="criteria" maxLength={1500} required/></label>
-      <button className="primary-btn">Delegate brief</button></fieldset></form></>)}
-    <h4>Assignments</h4>{!board.length&&<p>No briefs delegated yet.</p>}
-    {board.map(w=><article className="pw-assignment" key={w.id}><header><h5>{w.title}</h5><span>{w.state}</span></header>
+    <><DirectorBrief plan={departmentId?undefined:(project,brief)=>propose({project,brief})} key={JSON.stringify([worldId,departmentId])} {...{worldId,employees,departments,projects,board,departmentId}} apply={(title,objective,owner,project)=>{
+      const form=brief.current;
+      if(!form)return;
+      for(const [key,value] of Object.entries({title,brief:objective,owner,project})){
+        const field=form.elements.namedItem(key);
+        if(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement){
+          field.value=value;
+          field.setCustomValidity("");
+        }
+      }
+    }}/>
+    <form ref={brief} className="assignment-editor" aria-label="New brief" onSubmit={e=>{
+      const f=data(e),form=e.currentTarget;
+      const content=checkedContract(form);
+      if(!content)return;
+      const contributor=form.elements.namedItem("contributor") as HTMLSelectElement;
+      contributor.setCustomValidity(f.contributor===f.owner?"Choose a different contributor or select None.":"");
+      if(!contributor.reportValidity())return;
+      void act("palace_delegate",{id:request.current,contract:{project:f.project,owner:f.owner,contributor:f.contributor||null,...content}},
+        "Brief delegated.",()=>{request.current=crypto.randomUUID();form.reset()});
+    }} onChange={e=>{
+      const form=e.currentTarget;
+      (form.elements.namedItem("contributor") as HTMLSelectElement).setCustomValidity("");
+    }}>
+      <fieldset disabled={busy}><legend>New brief</legend>
+        <Field label="Project"><select name="project" required>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+        <Field label="Accountable owner"><select name="owner" required>{options}</select></Field>
+        <Field label="Contributor"><select name="contributor"><option value="">None</option>{options}</select></Field>
+        <ContractFields key={request.current} board={board}/>
+        <div className="company-actions"><Button variant="primary" type="submit">Delegate brief</Button></div>
+      </fieldset>
+    </form></>)}
+    </div>
+    {!departmentId&&<div ref={execution} tabIndex={-1} className="desk-execute">
+      <ExecutionDesk links={links} key={worldId} {...{worldId,employees,board,archived,projects}}/>
+    </div>}
+    </Activity>;
+  function jump(target:HTMLElement|null){
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:"start"});
+  }
+  return <section className="pw-desk" aria-label={focusedId?"Assignment details":undefined}>
+    {!focusedId&&<div className="desk-heading">
+      <div><h4>{departmentId?teamName(departmentId)+" assignments":"Assignments"}</h4>
+      {visible.length>0&&<small>{visible.length} total · {visible.filter(w=>w.state==="review").length} in review · {visible.filter(w=>blockers(w,board).length).length} blocked</small>}</div>
+      {!archived&&<div className="desk-shortcuts">
+        {!departmentId&&<Button onClick={()=>jump(execution.current)}>Go to execution</Button>}
+        <Button variant="primary" onClick={()=>jump(intake.current)}>New assignment</Button>
+      </div>}
+    </div>}
+    {focusedId&&!visible.some(w=>w.id===focusedId)&&<p role="alert">This assignment is unavailable in this company.</p>}
+    {!focusedId&&!visible.length&&<p>No briefs delegated yet.</p>}
+    {visible.map(w=>{
+      const stages=w.stages??[],current=stages.find(s=>s.state==="current");
+      const assignedHere=!departmentId||(current?current.departmentId===departmentId:employees.some(e=>e.departmentId===departmentId&&e.id===w.owner));
+      const canAct=!archived&&assignedHere;
+      const blocked=blockers(w,board).length>0;
+      const canExecute=canAct&&!blocked;
+      return <Activity key={w.id} mode={focusedId&&focusedId!==w.id?"hidden":"visible"}><article className="pw-assignment"><header className="desk-title"><h5>{w.title}</h5><span data-phase={blocked?"blocked":w.state}>{blocked?"Blocked":w.state}</span></header>
+      {blocked&&<small>Assignment state: {w.state}. Execution is blocked until all prerequisites are accepted.</small>}
       <p>{name(w.owner)}{w.contributor?" with "+name(w.contributor):""} · {projects.find(p=>p.id===w.project)?.name??"Project unassigned"}</p>
-      <p><strong>Acceptance criteria</strong> · {w.criteria}</p>{w.reason&&<small>{w.reason}</small>}
-      {!archived&&w.state==="ready"&&<button className="primary-btn" disabled={busy} onClick={()=>void action(w,"run")}>Generate project brief</button>}
-      {w.deliveries.map(d=><details key={d.version} open={d.version===w.deliveries[0]?.version}><summary>Artifact v{d.version} · {d.model||"Project snapshot"} · {d.created} UTC</summary><pre>{d.content}</pre></details>)}
-      {!archived&&w.state==="review"&&<button className="secondary-btn" disabled={busy} onClick={()=>void act("palace_local_draft",{id:w.id,revision:w.revision},"Local model draft ready for review.")}>Draft with owner's local model</button>}
-      {!archived&&w.state==="review"&&<details><summary>Use an external AI provider</summary><p>Send the project snapshot, brief, acceptance criteria and employee instructions to the provider configured for the owner. The provider may charge your API account.</p><button disabled={busy} onClick={()=>void act("palace_local_draft",{id:w.id,revision:w.revision,allowCloud:true},"Provider draft ready for review.")}>Send brief to configured provider</button></details>}
-      {!archived&&w.state==="review"&&<form onSubmit={e=>{const f=data(e);void action(w,f.decision,{note:f.note})}}><fieldset disabled={busy}><legend>Review artifact</legend>
+      {links&&!focusedId&&<Button aria-label={"Open assignment: "+w.title} onClick={()=>links.work(w.id)}>Open assignment</Button>}
+      <AssignmentContract work={w} board={board} act={act} busy={busy} canEdit={canAct&&w.state==="ready"}/>
+      {links&&focusedId===w.id&&<AssignmentRuns work={w} {...{worldId,board,employees,links}}/>}
+      {stages.length>0&&<ol aria-label="Department handoffs">{stages.map(s=><li key={s.position} aria-current={s.state==="current"?"step":undefined}><strong>{s.title}</strong> · {teamName(s.departmentId)} · {name(s.owner)} · {s.state==="done"?"Approved":s.state==="current"?"Current stage":"Waiting"}</li>)}</ol>}
+      {w.reason&&<small>{w.reason}</small>}
+      {canExecute && ["ready", "review"].includes(w.state) && <GeminiHandoff work={w} stage={current?.title}/>}
+      {canExecute&&w.state==="ready"&&<button className="primary-btn" disabled={busy} onClick={()=>void action(w,"run")}>Generate project brief</button>}
+      {w.deliveries.map(d=><details key={d.version} open={d.version===w.deliveries[0]?.version}><summary>Artifact v{d.version} · {d.model||"Project snapshot"} · {d.created} UTC</summary>{d.adapter?.startsWith("cli-run:")&&<><p>Submitted run <code>{d.adapter.slice(8)}</code>. Review this output against the acceptance criteria.</p>{incompleteArtifact(d.adapter,d.content)&&<p role="alert">This artifact ends with a truncation marker. Its completeness cannot be established from the artifact alone. Check the associated run.</p>}</>}<pre>{d.content}</pre></details>)}
+      {canExecute&&w.state==="review"&&<button className="secondary-btn" disabled={busy} onClick={()=>void act("palace_local_draft",{id:w.id,revision:w.revision},"Local model draft ready for review.")}>Draft with owner's local model</button>}
+      {canExecute&&w.state==="review"&&<details><summary>Use an external AI provider</summary><p>Send the project snapshot, assignment details including input references, acceptance criteria and employee instructions to the provider configured for the owner. The provider may charge your API account.</p><button disabled={busy} onClick={()=>void act("palace_local_draft",{id:w.id,revision:w.revision,allowCloud:true},"Provider draft ready for review.")}>Send brief to configured provider</button></details>}
+      {canAct&&w.state==="review"&&<form onSubmit={e=>{const f=data(e);void action(w,f.decision,{note:f.note})}}><fieldset disabled={busy}><legend>Review artifact</legend>
         <label>Review against criteria<textarea name="note" maxLength={1500} required/></label>
-        <label>Decision<select name="decision"><option value="accept">Accept delivery</option><option value="revise">Request revision</option></select></label>
+        <label>Decision<select name="decision"><option value="accept">{current&&stages.some(s=>s.state==="waiting")?"Approve and send to next department":"Accept delivery"}</option><option value="revise">Request revision</option></select></label>
         <button>Submit review</button></fieldset></form>}
-      {!archived&&["held","ready"].includes(w.state)&&<details><summary>Hand off assignment</summary>
+      {canAct&&["held","ready"].includes(w.state)&&<details><summary>Hand off assignment</summary>
         <form onSubmit={e=>{const f=data(e);void action(w,"handoff",{owner:f.owner,contributor:f.contributor||null})}}><fieldset disabled={busy||!eligible.length}>
           <label>New owner<select name="owner">{options}</select></label><label>New contributor<select name="contributor"><option value="">None</option>{options}</select></label><button>Confirm handoff</button>
         </fieldset></form></details>}
       {!!w.runs.length&&<details><summary>Local model runs ({w.runs.length})</summary>{w.runs.map((r,i)=><p key={i}>{r.created} UTC · {r.state} · {r.reason}</p>)}</details>}
       <details><summary>Work history</summary>{w.events.map((e,i)=><p key={i}>{e.created} UTC · {e.state} · {e.reason}</p>)}</details>
-    </article>)}
+    </article></Activity>})}
+    {tools}
   </section>
 }

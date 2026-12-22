@@ -20,6 +20,7 @@ fn brief() -> Contract {
     Contract {
         project: "p".into(),
         title: "Check".into(),
+        details: None,
         criteria: "Show status".into(),
         owner: "a".into(),
         contributor: None,
@@ -33,6 +34,39 @@ fn step(kind: &str, revision: i64) -> Action {
         owner: None,
         contributor: None,
     }
+}
+
+#[test]
+fn submitted_cli_output_requires_matching_completed_revision_and_review() {
+    let c=fixture();
+    let work="00000000-0000-4000-8000-000000000001";
+    delegate(&c,"w",work,brief()).unwrap();
+    c.execute("INSERT INTO connectivity_executions(id,world_id,account_id,employee_id,work_id,runtime,working_directory,permission_mode,status,output)
+        VALUES('run','w','account','a',?1,'codex','/tmp','read_only','running','A useful result')",[work]).unwrap();
+    c.execute("INSERT INTO execution_assignment_context(execution_id,world_id,work_id,project_id,work_revision,title,criteria)
+        VALUES('run','w',?1,'p',1,'Check','Show status')",[work]).unwrap();
+    assert!(submit_run(&c,"z","run").is_err());
+    assert!(submit_run(&c,"w","run").is_err());
+    c.execute("UPDATE connectivity_executions SET status='succeeded'",[]).unwrap();
+    c.execute("UPDATE execution_assignment_context SET work_revision=0",[]).unwrap();
+    assert!(submit_run(&c,"w","run").is_err());
+    c.execute("UPDATE execution_assignment_context SET work_revision=1",[]).unwrap();
+    c.execute("UPDATE connectivity_executions SET employee_id='b'",[]).unwrap();
+    assert!(submit_run(&c,"w","run").is_err());
+    c.execute("UPDATE connectivity_executions SET employee_id='a',output=' '",[]).unwrap();
+    assert!(submit_run(&c,"w","run").is_err());
+    c.execute("UPDATE connectivity_executions SET output='A useful result'",[]).unwrap();
+    c.execute("UPDATE palace_operating_policy SET can_report=0,revision=revision+1",[]).unwrap();
+    assert!(submit_run(&c,"w","run").is_err());
+    c.execute("UPDATE palace_operating_policy SET can_report=1,revision=revision+1",[]).unwrap();
+    submit_run(&c,"w","run").unwrap();
+    let rows=board(&c,"w").unwrap();
+    assert_eq!(rows[0].state,"review");
+    assert_eq!(rows[0].deliveries[0].content,"A useful result");
+    assert_eq!(rows[0].deliveries[0].adapter,"cli-run:run");
+    assert!(submit_run(&c,"w","run").is_err());
+    action(&c,"w",work,step("accept",2)).unwrap();
+    assert_eq!(board(&c,"w").unwrap()[0].state,"accepted");
 }
 #[test]
 fn retries_capacity_scope_and_host_rollback() {
@@ -115,3 +149,98 @@ fn removing_project_and_closing_or_deleting_host_task_preserves_history() {
     assert_eq!(board(&c, "w").unwrap()[0].state, "cancelled");
     assert!(board(&c, "w").unwrap()[0].events.len() >= 3);
 }
+
+fn routed_fixture() -> (Connection, String, Vec<StageSpec>) {
+    let c = fixture();
+    c.execute_batch("INSERT INTO palace_departments(world_id,id,name) VALUES('w','qa','Quality');
+        INSERT INTO palace_employees(world_id,id,department_id,name,role,mission,instructions,capacity,status,reason)
+        VALUES('w','q','qa','Quinn','Tester','','',1,'active','reviewed');
+        UPDATE palace_operating_policy SET can_report=1,revision=revision+1 WHERE employee_id='q';").unwrap();
+    let stages = vec![
+        StageSpec {
+            department_id: "d".into(),
+            owner: "a".into(),
+            title: "Summarize scope".into(),
+        },
+        StageSpec {
+            department_id: "qa".into(),
+            owner: "q".into(),
+            title: "Check evidence".into(),
+        },
+    ];
+    (c, uuid::Uuid::new_v4().to_string(), stages)
+}
+#[test]
+fn project_plan_scope_conflict_and_atomic_dispatch() {
+    let (c, _, stages) = routed_fixture();
+    let contract = || Contract {
+        details: Some(assignment::Details {
+            version: 1, brief: "Plan a check".into(), deliverable: "Report".into(),
+            inputs: "".into(), priority: "normal".into(), dependencies: vec![],
+        }),
+        ..brief()
+    };
+    c.execute("INSERT INTO palace_world_projects(world_id,project_id) VALUES('z','p')", []).unwrap();
+    let first = project_plan::save(&c,"w",0,contract(),&stages).unwrap();
+    assert!(project_plan::load(&c,"z","p").unwrap().is_none());
+    assert!(project_plan::save(&c,"z",0,contract(),&stages).is_err());
+    assert!(project_plan::save(&c,"w",0,contract(),&stages).is_err());
+    let next = project_plan::save(&c,"w",first.revision,Contract{title:"Revised".into(),..contract()},&stages).unwrap();
+    assert!(project_plan::dispatch(&c,"w","p",first.revision).is_err());
+    assert!(board(&c,"w").unwrap().is_empty());
+    for _ in 0..2 {project_plan::dispatch(&c,"w","p",next.revision).unwrap();}
+    let rows = board(&c,"w").unwrap();
+    assert_eq!(rows.len(),1);
+    assert_eq!(rows[0].title,"Revised");
+    action(&c,"w",&next.id,step("run",1)).unwrap();
+    action(&c,"w",&next.id,step("accept",2)).unwrap();
+    assert_eq!(board(&c,"w").unwrap()[0].owner,"q");
+    c.execute("DELETE FROM palace_world_projects WHERE world_id='w'",[]).unwrap();
+    assert_eq!(c.query_row("SELECT count(*) FROM project_plans",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+}
+#[test]
+fn routed_approvals_forward_evidence_and_close_once() {
+    let (c, id, stages) = routed_fixture();
+    delegate_stages(&c, "w", &id, brief(), &stages).unwrap();
+    delegate_stages(&c, "w", &id, brief(), &stages).unwrap();
+    action(&c, "w", &id, step("run", 1)).unwrap();
+    action(&c, "w", &id, step("accept", 2)).unwrap();
+    assert!(action(&c, "w", &id, step("accept", 2)).is_err());
+    let w = board(&c, "w").unwrap().remove(0);
+    assert_eq!(
+        (
+            w.owner.as_str(),
+            w.state.as_str(),
+            w.stages[0].state.as_str()
+        ),
+        ("q", "ready", "done")
+    );
+    action(&c, "w", &id, step("run", 3)).unwrap();
+    let work = board(&c, "w").unwrap().remove(0);
+    assert!(work.deliveries[0].content.contains("Incoming handoff"));
+    assert!(work.deliveries[0]
+        .content
+        .contains("Reviewed against criteria"));
+    action(&c, "w", &id, step("accept", 4)).unwrap();
+    let final_work = board(&c, "w").unwrap().remove(0);
+    assert_eq!(final_work.state, "accepted");
+    assert!(final_work.stages.iter().all(|s| s.state == "done"));
+}
+#[test]
+fn route_rejects_mismatched_teams_and_holds_unavailable_successor() {
+    let (c, id, mut stages) = routed_fixture();
+    stages[1].owner = "a".into();
+    assert!(delegate_stages(&c, "w", &id, brief(), &stages).is_err());
+    assert!(board(&c, "w").unwrap().is_empty());
+    stages[1].owner = "q".into();
+    delegate_stages(&c, "w", &id, brief(), &stages).unwrap();
+    action(&c, "w", &id, step("run", 1)).unwrap();
+    c.execute("UPDATE palace_employees SET status='suspended',revision=revision+1,reason='Leave' WHERE world_id='w' AND id='q'",[]).unwrap();
+    action(&c, "w", &id, step("accept", 2)).unwrap();
+    let w = board(&c, "w").unwrap().remove(0);
+    assert_eq!(w.state, "held");
+    assert_eq!(w.deliveries.len(), 1);
+}
+
+#[path = "assignment_tests.rs"]
+mod structured;

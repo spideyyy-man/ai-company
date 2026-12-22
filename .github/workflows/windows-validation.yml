@@ -1,0 +1,36 @@
+name: Windows validation
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Run frontend tests
+        run: npm test -- --maxWorkers=1 --minWorkers=1
+      - name: Build frontend
+        run: npm run build
+      - name: Run Rust tests
+        run: cargo test -j 1 --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml -- --test-threads=1

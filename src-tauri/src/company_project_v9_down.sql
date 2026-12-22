@@ -1,0 +1,24 @@
+-- Run only on an offline backup. v8 cannot represent shared projects.
+BEGIN IMMEDIATE;
+CREATE TEMP TABLE v9_rollback_guard (n INTEGER CHECK(n=0));
+INSERT OR ROLLBACK INTO v9_rollback_guard SELECT CASE WHEN (SELECT user_version FROM pragma_user_version) != 9 THEN 1 ELSE 0 END;
+INSERT OR ROLLBACK INTO v9_rollback_guard SELECT count(*) FROM (SELECT project_id FROM palace_world_projects GROUP BY project_id HAVING count(*)>1);
+DROP TABLE v9_rollback_guard;
+DROP TRIGGER company_department_owned;
+DROP TRIGGER palace_hold_on_unlink;
+CREATE TABLE palace_world_projects_v8 (project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects(id) ON DELETE CASCADE,world_id TEXT NOT NULL REFERENCES palace_worlds(id));
+INSERT INTO palace_world_projects_v8 SELECT project_id,world_id FROM palace_world_projects;
+CREATE TABLE company_areas_v8 (world_id TEXT NOT NULL,project_id TEXT PRIMARY KEY REFERENCES palace_world_projects_v8(project_id) ON DELETE CASCADE,department_id TEXT NOT NULL,mandate TEXT NOT NULL CHECK(length(mandate) BETWEEN 1 AND 1200),skill TEXT NOT NULL CHECK(length(skill)<=100),revision INTEGER NOT NULL,FOREIGN KEY(world_id,department_id) REFERENCES palace_departments(world_id,id));
+INSERT INTO company_areas_v8 SELECT * FROM company_areas;
+DROP TABLE company_areas;
+DROP TABLE palace_world_projects;
+ALTER TABLE palace_world_projects_v8 RENAME TO palace_world_projects;
+ALTER TABLE company_areas_v8 RENAME TO company_areas;
+CREATE INDEX idx_palace_projects_world ON palace_world_projects(world_id);
+UPDATE projects SET company_owner=(SELECT world_id FROM palace_world_projects WHERE project_id=projects.id) WHERE id IN (SELECT project_id FROM palace_world_projects);
+CREATE TRIGGER palace_project_reject_cross_company_link BEFORE INSERT ON palace_world_projects WHEN EXISTS (SELECT 1 FROM projects WHERE id=NEW.project_id AND company_owner IS NOT NULL AND company_owner<>NEW.world_id) BEGIN SELECT RAISE(ABORT,'Project belongs to another company.'); END;
+CREATE TRIGGER palace_project_record_owner AFTER INSERT ON palace_world_projects BEGIN UPDATE projects SET company_owner=NEW.world_id WHERE id=NEW.project_id AND company_owner IS NULL; END;
+CREATE TRIGGER company_department_owned BEFORE UPDATE OF archived ON palace_departments WHEN NEW.archived=1 AND EXISTS(SELECT 1 FROM company_areas WHERE world_id=NEW.world_id AND department_id=NEW.id) BEGIN SELECT RAISE(ABORT,'Transfer work areas before archiving this department'); END;
+CREATE TRIGGER palace_hold_on_unlink AFTER DELETE ON palace_world_projects BEGIN UPDATE palace_work SET state='held',revision=revision+1,reason='Project removed from world.' WHERE world_id=OLD.world_id AND project_id=OLD.project_id AND state IN ('ready','review'); END;
+PRAGMA user_version=8;
+COMMIT;

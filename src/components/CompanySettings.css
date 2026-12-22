@@ -1,0 +1,94 @@
+.company-workspace .workspace-heading,
+.company-settings .settings-title {
+  display:flex; align-items:center; justify-content:space-between;
+  gap:12px; flex-wrap:wrap; min-width:0;
+}
+.company-workspace .workspace-heading h2 {
+  flex:1 1 12rem; margin:0; min-width:0; overflow-wrap:anywhere;
+}
+.company-workspace .profile-chip {
+  display:inline-block; height:.88em; width:.88em; border-radius:30%;
+  box-shadow:inset 0 0 0 1px #ffffff36; margin-right:.56em;
+}
+.company-settings {
+  display:grid; min-width:0; gap:18px; padding-block:4px;
+  container-type:inline-size;
+}
+.company-settings h3,.company-settings h4 {
+  margin:0; display:flex; align-items:center; gap:9px;
+  line-height:1.4; font-weight:600; color:var(--text-1);
+}
+.company-settings .settings-title h3 {font-size:clamp(22px,2vw,28px);letter-spacing:-.035em;scroll-margin-top:18px}
+.company-settings h4 {font-size:16px}
+.company-settings h4 svg {color:var(--accent);flex-shrink:0}
+.company-settings :is(h3,[role="alert"]):focus,
+.workspace-heading h2:focus {outline:2px solid var(--focus);outline-offset:4px}
+.company-settings .settings-grid {
+  display:grid; grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);
+  column-gap:clamp(16px,2vw,28px); min-width:0; align-items:start; align-content:start;
+}
+.company-settings .settings-card {
+  display:grid; align-content:start;
+  gap:14px; padding:20px 0; min-width:0; overflow-wrap:anywhere;
+}
+.company-settings .settings-card:first-child {
+  background:var(--surface-1);border-radius:14px;padding:clamp(14px,2vw,24px);
+  box-shadow:0 8px 30px #0002,inset 0 1px #ffffff0d
+}
+.company-settings .settings-card:nth-child(n+3) {border-top:1px solid var(--border)}
+.company-settings .settings-card>p {color:var(--text-2);font-size:14px}
+.company-settings .settings-card details {border:0;padding:0}
+.company-settings summary {color:var(--accent-text);font-size:14px}
+.company-settings details ol li+li {padding-top:10px;margin-top:10px;border-top:1px solid var(--border)}
+.company-settings .settings-card>* {min-width:0;margin:0}
+.company-settings .settings-card>button {justify-self:start}
+.company-settings dl,.company-settings .profile-editor {display:grid;gap:6px}
+.company-settings dt {font-size:.85rem;color:var(--text-3)}
+.company-settings dd,.company-settings p {white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.company-settings dd:not(:last-child){margin-bottom:8px}
+.company-settings .profile-editor fieldset {
+  margin:0; padding:0; min-width:0; max-width:none; border:none; display:grid;gap:14px;
+}
+.company-settings .profile-editor legend {padding:0 0 12px;color:var(--text-2)}
+.company-settings .profile-editor .company-actions {margin-top:8px}
+.company-settings .profile-accent,.company-settings .project-fields {
+  display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;min-width:0;
+}
+.company-settings .project-fields>.company-field,.company-settings .profile-accent>.company-field:last-child {
+  flex:1 1 13rem;min-width:0;
+}
+.company-settings .project-fields button {align-self:start;margin-top:27px}
+.company-settings .project-fields {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.company-settings .profile-accent input[type="color"] {width:100%;max-width:108px;height:40px;padding:3px;cursor:pointer}
+.company-settings .assigned-list {padding:0;list-style:none;margin:0;gap:0}
+.company-settings .assigned-list li {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  flex-wrap:wrap; border-top:1px solid var(--border);padding:8px 0;
+}
+.company-settings .assigned-list span {min-width:0;flex:1 1 10rem}
+.company-settings .settings-error,.company-settings .settings-callout {
+  display:grid;gap:12px;justify-items:start; padding:14px; background:var(--surface-2);
+  border-radius:var(--radius);border-inline-start:3px solid var(--warning);overflow-wrap:anywhere;
+}
+.company-settings .settings-error {border-color:var(--danger)}
+.company-settings .settings-error p {color:var(--danger)}
+.company-settings .settings-success {color:var(--success)}
+.company-settings .compare-field {display:grid;gap:4px;min-width:0}
+.company-settings details ol {padding:0;list-style:none;margin:12px 0 0;max-height:24rem;overflow:auto}
+.company-settings details ol li {display:grid;gap:5px}
+@container (min-width:780px){
+  .company-settings .settings-grid {grid-template-rows:auto auto 1fr}
+  .company-settings .settings-card:first-child {grid-row:1 / span 3}
+}
+@container (width < 780px){
+  .company-settings .settings-grid {grid-template-columns:minmax(0,1fr)}
+}
+@container (width < 420px){
+  .company-settings .project-fields {grid-template-columns:minmax(0,1fr)}
+  .company-settings .project-fields button {margin-top:0}
+}
+@media(max-width:600px){
+  .company-workspace .workspace-heading h2 {order:-1;flex-basis:100%}
+  .company-workspace .workspace-heading {gap:8px}
+  .company-settings .project-fields>.company-field {flex-basis:100%}
+}

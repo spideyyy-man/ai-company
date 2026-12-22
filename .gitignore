@@ -3,3 +3,7 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 *.sqlite*
+
+# local builds and source art
+*.exe
+*.blend

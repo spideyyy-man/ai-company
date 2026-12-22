@@ -1,5 +1,5 @@
 import {useEffect,useState,type FormEvent} from "react";
-import {invoke} from "@tauri-apps/api/core";
+import { ipc as invoke } from "../connectIpc";
 import type {Employee,Department} from "./Workforce";
 import {errorMessage} from "../api";
 type Project={id:string;name:string}; type Area={project:string;department:string;mandate:string;skill:string;revision:number};

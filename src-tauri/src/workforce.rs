@@ -176,7 +176,13 @@ impl Profile {
 
 fn roster(c: &Connection, world: &str) -> Result<Roster, String> {
     let tx = c.unchecked_transaction().map_err(|_| DB_ERROR)?;
-    check_world(&tx, world, false)?;
+    let result = roster_in_transaction(&tx, world)?;
+    tx.commit().map_err(|_| DB_ERROR)?;
+    Ok(result)
+}
+
+fn roster_in_transaction(tx: &Connection, world: &str) -> Result<Roster, String> {
+    check_world(tx, world, false)?;
     let read = || -> rusqlite::Result<Roster> {
         let mut d = tx.prepare(&format!("SELECT {DEPARTMENT_FIELDS} FROM palace_departments WHERE world_id=?1 ORDER BY archived,name COLLATE NOCASE,id"))?;
         let departments = d
@@ -191,9 +197,7 @@ fn roster(c: &Connection, world: &str) -> Result<Roster, String> {
             employees,
         })
     };
-    let result = read().map_err(|_| DB_ERROR)?;
-    tx.commit().map_err(|_| DB_ERROR)?;
-    Ok(result)
+    read().map_err(|_| DB_ERROR.into())
 }
 
 fn create_department(
@@ -342,7 +346,7 @@ fn transition(
         return Err("That employment change is unavailable from the current status.".into());
     }
     if status == "active" {
-        crate::palace_skills::activation_gate(&tx,world,id,revision)?;
+        crate::palace_skills::activation_gate(&tx, world, id, revision)?;
     }
     if status != "retired" {
         live_department(&tx, world, &current.profile.department_id)?;
@@ -393,6 +397,54 @@ fn department_history(
         .map_err(|_| DB_ERROR.into())
 }
 
+#[derive(Serialize)]
+pub struct CampusSnapshot {
+    token: String,
+    roster: Roster,
+    board: Vec<crate::palace_work::Work>,
+}
+
+fn read_campus(
+    c: &Connection,
+    world: &str,
+    previous: Option<&str>,
+) -> Result<Option<CampusSnapshot>, String> {
+    let tx = c.unchecked_transaction().map_err(|_| DB_ERROR)?;
+    // Other connections advance data_version. This connection advances total_changes.
+    // Running jobs may also cross the six-minute interruption threshold without a write.
+    let external: i64 = tx
+        .query_row("PRAGMA data_version", [], |r| r.get(0))
+        .map_err(|_| DB_ERROR)?;
+    let (changes, expired): (i64, i64) = tx
+        .query_row(
+            "SELECT total_changes(), count(*) FROM palace_local_runs
+         WHERE world_id=?1 AND state='running' AND started<unixepoch()-360",
+            [world],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|_| DB_ERROR)?;
+    let token = format!("{world}:{changes}:{external}:{expired}");
+    let result = if previous == Some(&token) {
+        None
+    } else {
+        Some(CampusSnapshot {
+            token,
+            roster: roster_in_transaction(&tx, world)?,
+            board: crate::palace_work::board(&tx, world)?,
+        })
+    };
+    tx.commit().map_err(|_| DB_ERROR)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn campus_snapshot(
+    world_id: String,
+    previous: Option<String>,
+    db: State<Db>,
+) -> Result<Option<CampusSnapshot>, String> {
+    with(&db, |c| read_campus(c, &world_id, previous.as_deref()))
+}
 #[tauri::command]
 pub fn palace_roster(world_id: String, db: State<Db>) -> Result<Roster, String> {
     with(&db, |c| roster(c, &world_id))
@@ -483,6 +535,28 @@ mod tests {
             instructions: "Write a review".into(),
             capacity: 2,
         }
+    }
+
+    #[test]
+    fn campus_poll_skips_unchanged_data_and_isolates_each_company() {
+        let c = crate::db::memory();
+        let (world, dept) = setup(&c);
+        let (other, _) = setup(&c);
+        let before = read_campus(&c, &world, None).unwrap().unwrap();
+        assert!(read_campus(&c, &world, Some(&before.token))
+            .unwrap()
+            .is_none());
+        save(&c, &world, &id(), 0, profile(&dept)).unwrap();
+        let after = read_campus(&c, &world, Some(&before.token))
+            .unwrap()
+            .unwrap();
+        assert_eq!(after.roster.employees.len(), 1);
+        assert!(read_campus(&c, &other, Some(&after.token))
+            .unwrap()
+            .unwrap()
+            .roster
+            .employees
+            .is_empty());
     }
 
     #[test]

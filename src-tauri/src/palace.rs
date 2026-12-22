@@ -149,6 +149,7 @@ pub fn history(conn: &Connection, id: &str) -> Result<Vec<World>, String> {
 pub struct ProjectLink {
     id: String,
     name: String,
+    folder: Option<String>,
 }
 
 pub fn projects(conn: &Connection, id: &str, available: bool) -> Result<Vec<ProjectLink>, String> {
@@ -156,14 +157,15 @@ pub fn projects(conn: &Connection, id: &str, available: bool) -> Result<Vec<Proj
     if available && current.archived {
         return Err("Restore this world before assigning projects.".into());
     }
-    let mut stmt = conn.prepare("SELECT p.id,p.name FROM projects p LEFT JOIN palace_world_projects l ON l.project_id=p.id
-        WHERE (NOT ?2 AND l.world_id=?1) OR (?2 AND l.project_id IS NULL AND p.status<>'archived')
+    let mut stmt = conn.prepare("SELECT p.id,p.name,CASE WHEN NOT ?2 THEN (SELECT path FROM project_folders f WHERE f.project_id=p.id) ELSE NULL END FROM projects p
+        WHERE (NOT ?2 AND EXISTS(SELECT 1 FROM palace_world_projects l WHERE l.project_id=p.id AND l.world_id=?1)) OR (?2 AND NOT EXISTS(SELECT 1 FROM palace_world_projects l WHERE l.project_id=p.id AND l.world_id=?1) AND p.status<>'archived')
         ORDER BY p.name COLLATE NOCASE,p.id").map_err(|_| DB_ERROR)?;
     let rows = stmt
         .query_map(params![id, available], |r| {
             Ok(ProjectLink {
                 id: r.get(0)?,
                 name: r.get(1)?,
+                folder: r.get(2)?,
             })
         })
         .map_err(|_| DB_ERROR)?;
@@ -171,10 +173,28 @@ pub fn projects(conn: &Connection, id: &str, available: bool) -> Result<Vec<Proj
         .map_err(|_| DB_ERROR.into())
 }
 
+pub fn set_project_folder(conn: &Connection, world: &str, project: &str, folder: &str) -> Result<(), String> {
+    let valid: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM palace_world_projects l JOIN palace_worlds w ON w.id=l.world_id JOIN projects p ON p.id=l.project_id WHERE l.world_id=?1 AND l.project_id=?2 AND w.archived=0 AND p.status<>'archived')", params![world, project], |r| r.get(0)).map_err(|_| DB_ERROR)?;
+    if !valid { return Err("Choose a project linked to an active company.".into()); }
+    let trimmed = folder.trim();
+    if trimmed.is_empty() {
+        conn.execute("DELETE FROM project_folders WHERE project_id=?1", [project]).map_err(|_| DB_ERROR)?;
+    } else {
+        if trimmed.len()>4096 || trimmed.contains('\0') { return Err("Enter a valid local folder path.".into()); }
+        let path = std::path::Path::new(trimmed);
+        if !path.is_absolute() { return Err("Enter an absolute folder path.".into()); }
+        let canonical = path.canonicalize().map_err(|_| "Folder does not exist or cannot be accessed.")?;
+        if !canonical.is_dir() { return Err("The project path must be a folder.".into()); }
+        let stored = canonical.to_str().ok_or("Folder path cannot be represented as text.")?;
+        conn.execute("INSERT INTO project_folders(project_id,path) VALUES(?1,?2) ON CONFLICT(project_id) DO UPDATE SET path=excluded.path", params![project,stored]).map_err(|_| DB_ERROR)?;
+    }
+    Ok(())
+}
+
 pub fn assign(conn: &Connection, id: &str, project: &str, attach: bool) -> Result<(), String> {
     let sql = if attach {
         "INSERT INTO palace_world_projects(world_id,project_id) SELECT w.id,p.id FROM palace_worlds w,projects p
-         WHERE w.id=?1 AND w.archived=0 AND p.id=?2 AND p.status<>'archived' ON CONFLICT(project_id) DO NOTHING"
+         WHERE w.id=?1 AND w.archived=0 AND p.id=?2 AND p.status<>'archived' ON CONFLICT(world_id,project_id) DO NOTHING"
     } else {
         "DELETE FROM palace_world_projects WHERE world_id=?1 AND project_id=?2 AND EXISTS
          (SELECT 1 FROM palace_worlds WHERE id=?1 AND archived=0)"
@@ -194,6 +214,20 @@ pub fn assign(conn: &Connection, id: &str, project: &str, attach: bool) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_folder_requires_linked_active_company_and_valid_absolute_directory() {
+        let c = crate::db::memory();
+        c.execute_batch("INSERT INTO palace_worlds(id,name,description) VALUES('folder-w','Folder company',''),('folder-other','Other company',''); INSERT INTO projects(id,name) VALUES('folder-p','Folder project'); INSERT INTO palace_world_projects(world_id,project_id) VALUES('folder-w','folder-p');").unwrap();
+        let folder = std::env::temp_dir();
+        let path = folder.to_str().unwrap();
+        assert!(set_project_folder(&c,"folder-other","folder-p",path).is_err());
+        assert!(set_project_folder(&c,"folder-w","folder-p","relative-folder").is_err());
+        set_project_folder(&c,"folder-w","folder-p",path).unwrap();
+        assert!(projects(&c,"folder-w",false).unwrap().iter().any(|p|p.id=="folder-p" && p.folder.is_some()));
+        set_project_folder(&c,"folder-w","folder-p","").unwrap();
+        assert!(projects(&c,"folder-w",false).unwrap().iter().any(|p|p.id=="folder-p" && p.folder.is_none()));
+    }
 
     #[test]
     fn created_world_survives_reopen_and_retries() {
@@ -219,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn worlds_keep_separate_history_and_exclusive_project_assignments() {
+    fn worlds_keep_separate_history_and_shared_project_assignments() {
         let db = crate::db::memory();
         let first = create(&db, &Uuid::new_v4().to_string(), "First", "").unwrap();
         let other = create(&db, &Uuid::new_v4().to_string(), "Other", "").unwrap();
@@ -228,11 +262,15 @@ mod tests {
             [],
         )
         .unwrap();
-        assign(&db, &first.id, "p", true).unwrap();
+        // A project can be linked independently to multiple companies.
+        db.execute(
+            "INSERT INTO palace_world_projects(world_id,project_id) VALUES(?1,'p')",
+            [&first.id],
+        ).unwrap();
         assert!(projects(&db, &other.id, false).unwrap().is_empty());
-        assert!(projects(&db, &other.id, true).unwrap().is_empty());
+        assert_eq!(projects(&db, &other.id, true).unwrap().len(), 1);
+        assert!(assign(&db, &other.id, "p", true).is_ok());
         assert!(assign(&db, &other.id, "p", true).is_err());
-        assert!(assign(&db, &other.id, "p", false).is_err());
         let config = || Configuration {
             name: "New".into(),
             description: "Updated".into(),
@@ -248,7 +286,7 @@ mod tests {
         set_archived(&db, &first.id, 2, true).unwrap();
         assert!(configure(&db, &first.id, 3, config()).is_err());
         assert!(assign(&db, &first.id, "p", false).is_err());
-        assert_eq!(list(&db, false).unwrap(), vec![other]);
+        assert_eq!(list(&db, false).unwrap().as_slice(), std::slice::from_ref(&other));
         assert_eq!(list(&db, true).unwrap().len(), 1);
         let restored = set_archived(&db, &first.id, 3, false).unwrap();
         assert_eq!(create(&db, &first.id, "First", "").unwrap(), restored);
@@ -258,6 +296,8 @@ mod tests {
         assert_eq!(snapshots[3].name, "First");
         assert_eq!(projects(&db, &first.id, false).unwrap()[0].id, "p");
         assign(&db, &first.id, "p", false).unwrap();
+        assert_eq!(projects(&db, &other.id, false).unwrap().len(), 1);
+        assert!(projects(&db, &other.id, true).unwrap().is_empty());
         assert_eq!(
             projects(&db, &first.id, true).unwrap()[0].name,
             "Host project"

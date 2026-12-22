@@ -9,7 +9,7 @@ use std::{
 use tauri::State;
 
 const ENDPOINT: &str = "http://127.0.0.1:11434/api/";
-fn local_request(method: &str, payload: Option<Value>) -> Result<Value, String> {
+pub(crate) fn local_request(method: &str, payload: Option<Value>) -> Result<Value, String> {
     // A fixed OS client and loopback destination. User input goes in the JSON body only.
     let exe = PathBuf::from(
         std::env::var_os("SystemRoot").ok_or("Windows system directory unavailable.")?,
@@ -83,7 +83,7 @@ pub fn valid_name(n: &str) -> bool {
         && n.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._:-/".contains(&b))
 }
-fn installed() -> Result<Vec<String>, String> {
+pub(crate) fn installed() -> Result<Vec<String>, String> {
     let value = local_request("tags", None)?;
     Ok(value["models"]
         .as_array()
@@ -127,9 +127,15 @@ fn context(c: &Connection, w: &str, id: &str, rev: i64) -> Result<Context, Strin
     if !valid_name(&entry.model) {
         return Err("Select an installed model in the owner's operating policy.".into());
     }
-    crate::company::check_job(c,w,id)?;
+    crate::company::check_job(c, w, id)?;
+    crate::palace_work::assignment::requirements(c, w, id)?;
     let mandate:Option<String>=c.query_row("SELECT ar.mandate FROM company_areas ar JOIN palace_work a ON ar.world_id=a.world_id AND ar.project_id=a.project_id WHERE a.world_id=?1 AND a.id=?2",[w,id],|r|r.get(0)).optional().map_err(|_|"Work area unavailable.")?;
-    if let Some(text)=mandate{entry.prompt.push_str("\nDirector-defined department responsibility: ");entry.prompt.push_str(&text);}
+    if let Some(text) = mandate {
+        entry
+            .prompt
+            .push_str("\nDirector-defined department responsibility: ");
+        entry.prompt.push_str(&text);
+    }
 
     palace_policy::authorize_report(c, w, &entry.owner, id)?;
     Ok(entry)
@@ -151,39 +157,55 @@ fn draft(c: &Connection, w: &str, id: &str, rev: i64, allow_cloud: bool) -> Resu
     }
     tx.commit().map_err(|_| "Unable to reserve model.")?;
     let result = (|| -> Result<(), String> {
-        let (adapter,content)=if let Some((provider,model))=start.model.strip_prefix("api/").and_then(|s|s.split_once('/')){
-          if !allow_cloud{return Err("Use the external provider action to authorize sending this brief.".into())}
-          (provider,crate::providers::generate(w,provider,model,&start.system,&start.prompt)?)
-        }else{
-          if allow_cloud{return Err("The employee uses a local model. Use the on-device draft action.".into())}
-        if !installed()?.contains(&start.model) {
-            return Err("The configured model is no longer installed.".into());
-        }
-        let info = local_request("show", Some(json!({"model":start.model})))?;
-        if !info["remote_model"].is_null()
-            || !info["remote_host"].is_null()
-            || !info["capabilities"]
-                .as_array()
-                .is_some_and(|a| a.iter().any(|x| x == "completion"))
+        let (adapter, content) = if let Some((provider, model)) = start
+            .model
+            .strip_prefix("api/")
+            .and_then(|s| s.split_once('/'))
         {
-            return Err("Choose an on-device text generation model.".into());
-        }
-        let generated = local_request(
-            "generate",
-            Some(
-                json!({"model":start.model,"prompt":start.prompt,"system":start.system,"stream":false,"think":false,
+            if !allow_cloud {
+                return Err(
+                    "Use the external provider action to authorize sending this brief.".into(),
+                );
+            }
+            (
+                provider,
+                crate::providers::generate(w, provider, model, &start.system, &start.prompt)?,
+            )
+        } else {
+            if allow_cloud {
+                return Err(
+                    "The employee uses a local model. Use the on-device draft action.".into(),
+                );
+            }
+            if !installed()?.contains(&start.model) {
+                return Err("The configured model is no longer installed.".into());
+            }
+            let info = local_request("show", Some(json!({"model":start.model})))?;
+            if !info["remote_model"].is_null()
+                || !info["remote_host"].is_null()
+                || !info["capabilities"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|x| x == "completion"))
+            {
+                return Err("Choose an on-device text generation model.".into());
+            }
+            let generated = local_request(
+                "generate",
+                Some(
+                    json!({"model":start.model,"prompt":start.prompt,"system":start.system,"stream":false,"think":false,
             "options":{"num_predict":384,"num_ctx":4096,"temperature":0.2},"keep_alive":"0s"}),
-            ),
-        )?;
-        let content = generated["response"]
-            .as_str()
-            .map(str::trim)
-            .filter(|v| !v.is_empty() && v.len() <= 32000)
-            .ok_or("Model returned no usable brief.")?;
-        if generated["done"] != true {
-            return Err("The local model did not finish.".into());
-        }
-        ("ollama",content.to_owned())};
+                ),
+            )?;
+            let content = generated["response"]
+                .as_str()
+                .map(str::trim)
+                .filter(|v| !v.is_empty() && v.len() <= 32000)
+                .ok_or("Model returned no usable brief.")?;
+            if generated["done"] != true {
+                return Err("The local model did not finish.".into());
+            }
+            ("ollama", content.to_owned())
+        };
         let tx = c
             .unchecked_transaction()
             .map_err(|_| "Unable to record model response.")?;
@@ -217,5 +239,8 @@ pub async fn palace_local_draft(
     allow_cloud: Option<bool>,
     db: State<'_, Db>,
 ) -> Result<(), String> {
-    worker(db.1.clone(), move |c| draft(c, &world_id, &id, revision, allow_cloud.unwrap_or(false))).await
+    worker(db.1.clone(), move |c| {
+        draft(c, &world_id, &id, revision, allow_cloud.unwrap_or(false))
+    })
+    .await
 }

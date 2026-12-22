@@ -20,6 +20,11 @@ fn base(p: &str) -> R<&'static str> {
         "claude" => Ok("https://api.anthropic.com/v1"),
         "gemini" => Ok("https://generativelanguage.googleapis.com/v1beta"),
         "openai" => Ok("https://api.openai.com/v1"),
+        "openrouter" => Ok("https://openrouter.ai/api/v1"),
+        "groq" => Ok("https://api.groq.com/openai/v1"),
+        "deepseek" => Ok("https://api.deepseek.com/v1"),
+        "mistral" => Ok("https://api.mistral.ai/v1"),
+        "xai" => Ok("https://api.x.ai/v1"),
         _ => Err("Unsupported provider.".into()),
     }
 }
@@ -30,11 +35,7 @@ fn safe_id(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
 }
 fn request(p: &str, key: &str, path: &str, data: Option<Value>) -> R<Value> {
-    if !(8..=512).contains(&key.len())
-        || !key
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-    {
+    if !(8..=16_384).contains(&key.len()) || !key.bytes().all(|b| b.is_ascii_graphic()) {
         return Err("Enter a valid provider API key.".into());
     }
     let url = format!("{}{path}", base(p)?);
@@ -341,4 +342,112 @@ mod tests {
         )
         .is_err())
     }
+}
+
+/// Validate a persisted account credential and return only model identifiers.
+pub(crate) fn validate_api_key(provider: &str, key: &str) -> R<Vec<String>> {
+    let wire_provider = match provider {
+        "anthropic" => "claude",
+        "google" => "gemini",
+        "openai" | "openrouter" | "groq" | "deepseek" | "mistral" | "xai" => provider,
+        _ => return Err("Unsupported API provider.".into()),
+    };
+    let response = request(
+        wire_provider,
+        key,
+        if wire_provider == "gemini" {
+            "/models?pageSize=100"
+        } else {
+            "/models"
+        },
+        None,
+    )?;
+    let mut models: Vec<String> = response[if wire_provider == "gemini" {
+        "models"
+    } else {
+        "data"
+    }]
+    .as_array()
+    .ok_or("Model list unavailable.")?
+    .iter()
+    .filter_map(|model| {
+        let id = if wire_provider == "gemini" {
+            if !model["supportedGenerationMethods"]
+                .as_array()?
+                .iter()
+                .any(|x| x == "generateContent")
+            {
+                return None;
+            }
+            model["name"].as_str()?.strip_prefix("models/")?
+        } else {
+            model["id"].as_str()?
+        };
+        safe_id(id).then(|| id.to_string())
+    })
+    .collect();
+    models.sort();
+    models.dedup();
+    if models.is_empty() {
+        return Err("No supported model IDs returned.".into());
+    }
+    Ok(models)
+}
+/// Execute a request using one explicitly selected, already-validated account credential.
+pub(crate) fn generate_with_key(
+    provider: &str,
+    key: &str,
+    model: &str,
+    system: &str,
+    prompt: &str,
+) -> R<String> {
+    if !safe_id(model) {
+        return Err("Invalid model identifier.".into());
+    }
+    let wire = match provider {
+        "anthropic" => "claude",
+        "google" => "gemini",
+        "openai" | "openrouter" | "groq" | "deepseek" | "mistral" | "xai" => provider,
+        _ => return Err("Unsupported API provider.".into()),
+    };
+    let (path, body) = match wire {
+        "claude" => (
+            "/messages".to_string(),
+            json!({"model":model,"max_tokens":640,"system":system,"messages":[{"role":"user","content":prompt}]}),
+        ),
+        "gemini" => (
+            format!("/models/{model}:generateContent"),
+            json!({"systemInstruction":{"parts":[{"text":system}]},"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"maxOutputTokens":640}}),
+        ),
+        _ => (
+            "/chat/completions".to_string(),
+            json!({"model":model,"max_tokens":640,"messages":[{"role":"system","content":system},{"role":"user","content":prompt}]}),
+        ),
+    };
+    let response = request(wire, key, &path, Some(body))?;
+    let output = match wire {
+        "claude" => response["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        "gemini" => response["candidates"][0]["content"]["parts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|v| v["thought"] != true)
+            .filter_map(|v| v["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => response["choices"][0]["message"]["content"]
+            .as_str()
+            .unwrap_or("")
+            .to_string(),
+    };
+    if output.trim().is_empty() || output.len() > 32_000 {
+        return Err("Provider returned no usable response.".into());
+    }
+    Ok(output)
 }

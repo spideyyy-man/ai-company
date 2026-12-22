@@ -1,0 +1,28 @@
+.assignment-editor,.assignment-contract {display:grid;gap:var(--space-3);grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.assignment-editor>fieldset,.assignment-contract dl {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(20rem,100%),1fr));
+  gap:var(--space-4);align-items:start;
+}
+.assignment-editor>fieldset {background:var(--surface-1);padding:clamp(12px,2vw,22px);border:1px solid var(--border);border-radius:var(--radius-lg)}
+.assignment-editor legend {font-size:16px;font-weight:600;padding-inline:5px}
+.assignment-editor :is(.company-actions,.assignment-deps,fieldset fieldset,[role=alert]) {grid-column:1/-1}
+.assignment-editor .company-field {gap:6px;display:grid;grid-template-columns:minmax(0,1fr)}
+.assignment-editor .company-actions {display:flex;flex-wrap:wrap;gap:8px}
+.assignment-editor .company-actions .company-button {min-height:42px}
+.assignment-editor fieldset,.assignment-editor .company-field,.assignment-editor :is(input,textarea,select) {min-width:0;max-width:100%}
+.assignment-invalid {display:grid;gap:8px;justify-items:start;color:var(--warning)}
+.assignment-invalid button {white-space:normal;overflow-wrap:anywhere}
+.assignment-deps summary {padding-block:8px}
+.assignment-deps[open] {display:grid;gap:8px}
+.assignment-options {max-height:15rem;overflow-y:auto}
+.assignment-options label:not([hidden]) {display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 4px;cursor:pointer}
+.assignment-options label[hidden] {display:none}
+.assignment-options input[type=checkbox] {width:18px;height:18px;padding:0}
+.assignment-options label:focus-within {background:var(--surface-3)}
+.assignment-contract dl {margin:0}
+.assignment-contract dt,.assignment-criteria strong {font-size:13px;color:var(--text-2);font-weight:600}
+.assignment-contract dd,.assignment-criteria p {margin:4px 0 0;white-space:pre-wrap;color:var(--text-1)}
+.assignment-contract ul {padding-left:1.2rem;margin:6px 0}
+.assignment-meta {display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.assignment-blocked {color:var(--warning)}
+.pw-desk,.pw-assignment {grid-template-columns:minmax(0,1fr)}

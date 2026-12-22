@@ -1,5 +1,5 @@
 import {useState,useEffect} from "react";
-import {invoke} from "@tauri-apps/api/core";
+import { ipc as invoke } from "../connectIpc";
 import type {Employee} from "./Workforce";
 import {errorMessage} from "../api";
 interface Policy {revision:number;managerId:string|null;canReport:boolean;versionBudget:number;model:string}

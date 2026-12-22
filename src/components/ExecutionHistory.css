@@ -1,0 +1,53 @@
+.run-history,.run-detail {display:grid;gap:16px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;min-width:0}
+.run-history {padding:clamp(12px,2vw,20px);background:var(--surface-1);border:1px solid var(--border);border-radius:var(--radius)}
+.run-history h4 {font-size:18px}
+.run-history .run-links {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.run-links:empty {display:none}
+.run-history .run-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:12px;align-items:end}
+.run-filters legend {padding-inline:6px;font-size:13px;color:var(--text-3)}
+.run-history summary {font-weight:600;padding-block:6px}
+.run-history summary small,.run-row small {font-weight:400;display:block;margin-top:4px}
+.run-history .run-detail {padding-block:10px}
+.run-detail .company-button {justify-self:start}
+.run-history .run-row {display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between;padding-top:12px;border-top:1px solid var(--border)}
+.run-history details {margin:0}
+.compact-history {padding:12px;gap:12px}
+.run-history .connect-empty,.run-history .connect-message,.run-history .connect-output {background:var(--canvas)}
+.run-history nav {justify-content:flex-end}
+.run-history .connect-output {max-height:26rem;max-width:100%;margin-top:8px}
+.run-history .connect-metadata,.run-detail>div {min-width:0}
+.run-history .connect-metadata code {font:13px var(--mono);overflow-wrap:anywhere}
+.run-history .connect-metadata time {font-variant-numeric:tabular-nums}
+.run-history .connect-metadata dt {color:var(--text-3)}
+@media(max-width:460px){
+  .run-history .run-filters {grid-template-columns:minmax(0,1fr)}
+  .run-history .run-links {justify-content:start}
+}
+.run-identity {font:12px/1.4 var(--mono);color:var(--text-3);overflow-wrap:anywhere;user-select:text}
+
+.run-history.run-history {gap:0}
+.run-history > .connect-toolbar {padding-bottom:16px}
+.run-history > .run-filters {margin:0 0 16px;padding:0;border:0}
+.run-history > .run-filters legend {position:absolute;clip-path:inset(50%)}
+.run-history > .run-filters label {min-width:0;display:grid;gap:6px}
+.run-history > .run-filters select {min-width:0;width:100%}
+.run-history > details {border:0;border-top:1px solid var(--border);padding:0}
+.run-history > details > summary {padding:14px 4px;cursor:pointer}
+.run-history > details > summary:hover {background:var(--surface-2)}
+.run-history > details[open] > summary {color:var(--accent-text)}
+.run-caption {display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:100%;vertical-align:middle}
+.run-caption .run-divider {display:none}
+.run-caption .run-runtime {color:var(--text-2);font-size:13px}
+.run-outcome,.desk-title [data-phase] {display:inline-flex;align-items:center;gap:7px;font-size:13px;text-transform:capitalize;color:var(--text-2)}
+.run-outcome::before,.desk-title [data-phase]::before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.run-outcome[data-status=running] {color:var(--accent-text)}
+.run-outcome[data-status=succeeded],.pal-workforce .desk-title span[data-phase=accepted] {color:var(--success)}
+.run-outcome:is([data-status=failed],[data-status=timed_out],[data-status=interrupted]) {color:var(--danger)}
+.run-history .run-row {padding-block:12px}
+.run-history .run-row > div {min-width:0}
+.run-history nav.run-links {padding-top:14px;border-top:1px solid var(--border)}
+.run-history .run-detail {gap:12px;padding-bottom:18px}
+.run-history .run-detail .connect-metadata {grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px 22px;order:1;padding-top:16px;border-top:1px solid var(--border)}
+.run-history .run-detail .connect-output {background:var(--canvas);border:0;border-inline-start:3px solid var(--accent);padding:16px;font:13px/1.65 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap}
+.pal-workforce .pw-assignment .linked-work {padding:12px 0;border:0;border-radius:0;border-block:1px solid var(--border);background:transparent}
+.linked-work .run-history.compact-history {padding:0;border:0;background:transparent}
