@@ -69,7 +69,7 @@ export function ExecutionDesk({links,worldId,employees,board,archived,projects=[
       {eligible&&!loading&&accountId&&!account&&<p className="connect-span">The previously selected account is no longer available. Choose an approved account.</p>}
       <label className="connect-span">Working directory<input name="directory" required value={draft.workingDirectory} placeholder="D:\Projects\My project" onChange={e=>update({workingDirectory:e.target.value})}/></label>
       {projectFolder&&<button type="button" onClick={()=>update({workingDirectory:projectFolder})}>Use connected project folder</button>}
-      {draft.permissionMode==="workspace_write"&&<p className="connect-span">The selected employee can change files in the working directory.</p>}
+      {draft.permissionMode==="workspace_write"&&<p className="connect-span">The selected employee can change files in the working directory and run commands, such as tests, builds and skill scripts, without asking. Commands run as you on this computer.</p>}
       <label className="connect-span">Task instructions<textarea name="prompt" maxLength={100000} required value={draft.prompt} onChange={e=>update({prompt:e.target.value})}/></label>
       {account&&<p className="connect-span">Selected account: <strong>{account.label}</strong>. Runtime: {runtimeLabel(account.runtime)}. Permission: {modeLabel(draft.permissionMode)}.</p>}
       <button disabled={loading||!employee||!account||!work}>{session.pending?"Running task...":"Run assigned task"}</button>

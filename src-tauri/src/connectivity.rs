@@ -1112,6 +1112,10 @@ pub async fn connectivity_run_cli(
                 } else {
                     "acceptEdits".into()
                 });
+                if permission_mode != "read_only" {
+                    // Without this a print-mode run cannot run tests, builds or skill scripts: it cannot ask for approval.
+                    args.extend(["--allowedTools".into(), "Bash".into(), "PowerShell".into()]);
+                }
                 if let Some(dir) = staged.as_ref() {
                     args.push("--add-dir".into());
                     args.push(dir.0.to_string_lossy().into_owned());
