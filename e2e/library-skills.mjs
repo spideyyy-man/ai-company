@@ -1,7 +1,7 @@
 // Skills from the device library: command boundary and the company settings picker.
 // Uses the guarded debug fixture and a disposable database; the library itself is only read.
 import assert from "node:assert/strict";
-import { visit } from "./desktopFixture.mjs";
+import { visit, openCompany} from "./desktopFixture.mjs";
 
 const worldId = crypto.randomUUID();
 const ipc = (page, command, args) => page.evaluate(({command,args}) => window.__TAURI_INTERNALS__.invoke(command,args), {command,args});
@@ -21,7 +21,7 @@ await visit(async page => {
 
   await page.reload();
   await page.getByRole("heading", {name:"AI Company", exact:true}).waitFor();
-  await page.getByRole("button", {name:"Skills fixture", exact:true}).click();
+  await openCompany(page, "Skills fixture");
   await page.getByRole("button", {name:"Company settings", exact:true}).click();
   await page.getByText("Company instructions and skills", {exact:true}).click();
   const picker = page.getByRole("group", {name:"Skills from your library"});

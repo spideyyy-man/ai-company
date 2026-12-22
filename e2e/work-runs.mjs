@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import {DatabaseSync} from "node:sqlite";
-import {visit,scratch} from "./desktopFixture.mjs";
+import {visit,scratch, openCompany} from "./desktopFixture.mjs";
 
 const invoke=(page,command,args)=>page.evaluate(({command,args})=>
   window.__TAURI_INTERNALS__.invoke(command,args),{command,args});
@@ -129,7 +129,7 @@ await visit(async page=>{
  try{
   seed(db,company,other);
   await verifyPages(page);
-  await button(page,"Bluebird").press("Enter");
+  await openCompany(page,"Bluebird");
   await button(page,"Work").press("Enter");
   const unsent=page.getByLabel("Brief title",{exact:true});
   await unsent.fill("Unsubmitted owner note");

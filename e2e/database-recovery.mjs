@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
-import { scratch, visit } from './desktopFixture.mjs';
+import { scratch, visit, openCompany} from './desktopFixture.mjs';
 
 const company = crypto.randomUUID();
 const backup = path.join(scratch, 'backup.sqlite');
@@ -35,7 +35,7 @@ await delay(2000);
 await visit(async page => {
   const worlds = await call(page, 'palace_list_worlds', {});
   assert.ok(worlds.some(world => world.id === company), 'live fixture survives backup and restart');
-  await page.getByRole('button', {name:'Recovery fixture', exact:true}).click();
+  await openCompany(page,'Recovery fixture');
   await page.getByRole('button', {name:'Company settings', exact:true}).press('Enter');
   const disclosure = page.locator('.database-recovery > summary');
   await disclosure.press('Enter');

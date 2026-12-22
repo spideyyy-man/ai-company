@@ -16,7 +16,8 @@ function offlineRegistry(){
  window.__TAURI_INTERNALS__={invoke:async (cmd,args)=>{
    const prior=history[0];
    switch(cmd){
-    case "palace_list_worlds": return !args.archived&&prior?[prior]:[];
+    // An archived company exists, so the app shows the create form instead of making a starter company.
+    case "palace_list_worlds": return args.archived?[{id:"old",name:"Old company",description:"",profile:"",accent:"#888888",archived:true,revision:2,created_at:"2026-12-01 00:00:00"}]:prior?[prior]:[];
     case "palace_create_world":{
       if(prior)throw Error("Unexpected duplicate create");
       const {id,name,description}=args;
@@ -26,6 +27,7 @@ function offlineRegistry(){
     }
     case "palace_world_history":return [...history];
     case "palace_world_projects":return [];
+    case "get_instructions":return {revision:0,instructions:"",skillText:""};
     case "palace_configure_world":{
       if(args.id!==prior.id)throw Error("Wrong company");
       if(args.revision!==prior.revision)throw "This world has changed. Reopen it to see its latest version.";

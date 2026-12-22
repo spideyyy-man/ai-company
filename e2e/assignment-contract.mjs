@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import {scratch, visit} from "./desktopFixture.mjs";
+import {scratch, visit, openCompany} from "./desktopFixture.mjs";
 
 const uid=()=>crypto.randomUUID();
 const button=(root,name)=>root.getByRole("button",{name,exact:true});
@@ -68,7 +68,7 @@ let id;
 await visit(async page=>{
   page.setDefaultTimeout(45000);
   try{
-    await button(page,"River Studio").click();
+    await openCompany(page,"River Studio");
     await button(page,"Work").click();
     const form=page.getByRole("form",{name:"New brief"});
     await field(form,"Brief title").fill(title);

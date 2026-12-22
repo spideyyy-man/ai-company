@@ -58,3 +58,9 @@ export async function visit(check, { databaseDirectory = path.join(scratch, "db"
     }
   }
 }
+
+// The app opens inside a company; other companies are picked with the header switcher.
+export async function openCompany(page, name) {
+  await page.getByRole("combobox", {name:"Switch company"}).selectOption({label:name});
+  await page.getByRole("heading", {name, exact:true}).waitFor();
+}

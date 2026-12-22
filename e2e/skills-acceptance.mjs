@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {visit,scratch} from './desktopFixture.mjs';
+import {visit,scratch, openCompany} from './desktopFixture.mjs';
 const call=(page,command,args)=>page.evaluate(({command,args})=>window.__TAURI_INTERNALS__.invoke(command,args),{command,args});
 const worldId=crypto.randomUUID(), otherId=crypto.randomUUID(); let dept;
 const file=path.join(scratch,'company-skill.md'); fs.writeFileSync(file,'Company fixture skill');
@@ -13,7 +13,7 @@ await visit(async page=>{
  for(const [id,name] of [[worldId,'Skill Fixture'],[otherId,'Other Fixture']]) await call(page,'palace_create_world',{id,name,description:'Disposable',template:'operations'});
  dept=(await call(page,'palace_roster',{worldId})).departments[0];
  await page.reload(); page.setDefaultTimeout(20000);
- await page.getByRole('button',{name:'Skill Fixture',exact:true}).click();
+ await openCompany(page,'Skill Fixture');
  await page.getByRole('button',{name:'Company settings',exact:true}).click();
  await page.getByText('Company instructions and skills',{exact:true}).click();
  await page.getByLabel('Choose skill files',{exact:true}).setInputFiles(file);

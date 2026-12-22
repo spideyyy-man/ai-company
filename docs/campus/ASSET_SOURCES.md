@@ -16,3 +16,7 @@ The frontend loads public/palace/shoreline.glb, a byte-for-byte copy of the revi
 The daylight field uses no downloaded textures, service calls or externally rendered artwork. It does not move with elapsed time. The lake ripples already respect reduced motion. All company information remains in the live application.
 
 Runtime captures in this folder document particular builds. Files named eng13-* may use synthetic company records. See AGENTS_HANDOFF.md for the matching version, environment and verification limits.
+
+## Photographed sky
+
+`public/palace/sky-kloofendal-48d-2k.hdr` is "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal (photography) and Jarod Guest (sky edits), from Poly Haven (https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky), CC0. It is the 2K HDR, unmodified. The campus shows it as the sky only, rotated so its sun (47.8 degrees up) matches the scene light. The painted sky in CampusDaylight.tsx remains the fallback.

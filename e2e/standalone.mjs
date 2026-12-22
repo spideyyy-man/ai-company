@@ -92,7 +92,9 @@ async function visit(check) {
 }
 
 await visit(async page=>{
+ await page.getByRole("button",{name:"New company",exact:true}).click();
  await page.getByLabel("Company name").fill("Signal Works");
+ await page.getByRole("radio",{name:"Product studio",exact:true}).check();
  await page.getByRole("button",{name:"Create company",exact:true}).click();
  await page.getByRole("heading",{name:"Signal Works",exact:true}).waitFor();
  await page.getByRole("button",{name:"Company settings",exact:true}).click();

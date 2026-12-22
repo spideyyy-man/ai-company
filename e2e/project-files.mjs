@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { scratch, visit } from "./desktopFixture.mjs";
+import { scratch, visit, openCompany} from "./desktopFixture.mjs";
 
 const folder = fs.realpathSync.native(fs.mkdtempSync(path.join(scratch, "project-")));
 const outside = fs.mkdtempSync(path.join(scratch, "outside-"));
@@ -46,7 +46,7 @@ await visit(async page => {
   // Desktop flow
   await page.reload();
   await page.getByRole("heading", {name:"AI Company", exact:true}).waitFor();
-  await page.getByRole("button", {name:"Files fixture", exact:true}).click();
+  await openCompany(page, "Files fixture");
   await page.getByRole("button", {name:"Company settings", exact:true}).click();
   await page.getByRole("button", {name:"Browse files", exact:true}).click();
   const files = page.getByRole("region", {name:"Files in Browse me"});

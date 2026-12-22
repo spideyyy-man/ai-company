@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {visit,scratch} from './desktopFixture.mjs';
+import {visit,scratch, openCompany} from './desktopFixture.mjs';
 const call=(page,command,args)=>page.evaluate(({command,args})=>window.__TAURI_INTERNALS__.invoke(command,args),{command,args});
 const worldId=crypto.randomUUID(); let project, departments, employees=[];
 const button=(p,name)=>p.getByRole('button',{name,exact:true});
@@ -17,7 +17,7 @@ await visit(async page=>{
  }
  project=await call(page,'company_create_project',{worldId,name:'Fixture project'});
  await page.reload();
- await button(page,'Director Fixture').click();await button(page,'Work').click();
+ await openCompany(page,'Director Fixture');await button(page,'Work').click();
  await page.getByText('Give the director an instruction',{exact:true}).click();
  const director=page.locator('details[open]:visible').filter({has:page.locator(':scope > summary').filter({hasText:'Give the director an instruction'})});
  const picker=director.locator('select:visible').filter({has:page.locator('option',{hasText:'Match project name in instruction'})});

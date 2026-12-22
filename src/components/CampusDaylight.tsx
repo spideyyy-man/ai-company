@@ -1,5 +1,7 @@
-import {useEffect,useMemo} from "react";
-import {BackSide, DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping} from "three";
+import {useEffect,useMemo,useState} from "react";
+import {useThree} from "@react-three/fiber";
+import {BackSide, DataTexture, EquirectangularReflectionMapping, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping} from "three";
+import {HDRLoader} from "three/addons/loaders/HDRLoader.js";
 
 // One periodic cloud-density field. Generate the octaves once on the CPU, not per pixel per frame.
 const size=512;
@@ -99,4 +101,31 @@ export function CampusDaylight(){
     <shaderMaterial vertexShader={vertex} fragmentShader={fragment} uniforms={uniforms}
       side={BackSide} depthWrite={false}/>
   </mesh>;
+}
+// Photographed sky: "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal and Jarod Guest, Poly Haven, CC0.
+// Its sun is 47.8 degrees up, like the scene's directional light; the rotation turns it to the light's bearing.
+// Background only: as image lighting its sun is bright enough to wash out the vertex-coloured ground.
+const skyFile="/palace/sky-kloofendal-48d-2k.hdr", skyTurn=-103.4*Math.PI/180;
+export function CampusSky(){
+  const {scene,invalidate,gl}=useThree();
+  const [sky,setSky]=useState<DataTexture|null>(null);
+  useEffect(()=>{
+    let live=true,loaded:DataTexture|undefined;
+    new HDRLoader().load(skyFile,texture=>{
+      if(!live){texture.dispose();return}
+      texture.mapping=EquirectangularReflectionMapping;
+      loaded=texture;setSky(texture);
+    },undefined,()=>{gl.domElement.dataset.sky="painted"/* The painted sky stays if the photograph is unavailable. */});
+    return ()=>{live=false;loaded?.dispose()};
+  },[gl]);
+  useEffect(()=>{
+    if(!sky)return;
+    gl.domElement.dataset.sky="photo";
+    const before=scene.background;
+    scene.background=sky;
+    scene.backgroundRotation.set(0,skyTurn,0);
+    invalidate();
+    return ()=>{scene.background=before;invalidate()};
+  },[sky,scene,invalidate,gl]);
+  return sky?null:<CampusDaylight/>;
 }

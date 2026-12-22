@@ -42,7 +42,7 @@ try{
  await page.route("**/*",async route=>{
   const {origin,pathname:name}=new URL(route.request().url());
   if(origin!=="http://localhost:18083")return route.abort();
-  if(name!=="/"&&!["/favicon.ico","/palace/campus-arrival.webp","/palace/heather-carpet.webp","/palace/campus-kit.glb","/palace/headquarters.glb",...kits.map(k=>"/palace/"+k+".glb")].includes(name)&&!/^\/assets\/[\w.-]+$/.test(name))return route.abort();
+  if(name!=="/"&&!["/favicon.ico","/palace/campus-arrival.webp","/palace/heather-carpet.webp","/palace/campus-kit.glb","/palace/headquarters.glb","/palace/sky-kloofendal-48d-2k.hdr",...kits.map(k=>"/palace/"+k+".glb")].includes(name)&&!/^\/assets\/[\w.-]+$/.test(name))return route.abort();
   await route.fulfill({path:path.resolve(distRoot,name==="/"?"index.html":name.slice(1))});
  });
  await page.addInitScript(engineering=>{
@@ -82,7 +82,8 @@ try{
  page.on("console",m=>{if(m.type()==="error"){console.error(m.text());pageErrors.push(m.text())}});
  await page.goto("http://localhost:18083/");
  if(process.argv.includes("--sky")){
-   await page.getByRole("button",{name:"Visual fixture",exact:true}).click();
+   // The app now opens straight into the first company.
+   await page.getByRole("heading",{name:"Visual fixture",exact:true}).waitFor();
    await page.waitForFunction(()=>{
      const d=document.querySelector(".pal-viewport canvas")?.dataset;
      return d?.campusAssets==="true" && d.headquarters==="true" && d.travelling==="false";
@@ -90,6 +91,8 @@ try{
    const view=page.locator(".pal-viewport"),canvas=view.locator("canvas");
    const snap=name=>view.screenshot({path:path.join(output,"sky-"+name+".png")});
    await checkKits(canvas);
+   await page.waitForFunction(()=>["photo","painted"].includes(document.querySelector(".pal-viewport canvas").dataset.sky));
+   console.log("Sky",await canvas.getAttribute("data-sky"));
    await measureWalk(canvas);
    await snap("arrival");
    const look=async(key,axis,target)=>{

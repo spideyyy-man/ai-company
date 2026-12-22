@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import {scratch,visit} from "./desktopFixture.mjs";
 await visit(async page => {
+  await page.getByRole("button",{name:"New company",exact:true}).click();
   await page.getByLabel("Company name").fill("Connectivity QA");
   await page.getByRole("button",{name:"Create company",exact:true}).click();
   await page.getByRole("heading",{name:"Connectivity QA",exact:true}).waitFor();
@@ -88,10 +89,10 @@ await visit(async page => {
   await entry.getByRole("button",{name:"Confirm archive"}).click();
   await memory.getByText("No active entries for Memory Reviewer.",{exact:true}).waitFor();
   await memory.screenshot({path:path.join(scratch,"memory.png")});
-  await memory.getByLabel("Show").selectOption("archived");
+  await memory.getByRole("combobox",{name:/^Show/}).selectOption("archived");
   await entry.locator("summary").waitFor();
   assert.equal(await entry.getByRole("button",{name:"Archive memory"}).count(),0);
-  await memory.getByLabel("Show").selectOption("active");
+  await memory.getByRole("combobox",{name:/^Show/}).selectOption("active");
   await memory.getByLabel("Scope").selectOption("project");
   await memory.getByLabel("Title",{exact:true}).fill("Project convention");
   await memory.getByLabel("Content",{exact:true}).fill("Record the project-specific acceptance evidence.");
@@ -125,9 +126,9 @@ await visit(async page => {
   await page.getByRole("button",{name:"People",exact:true}).click();
   await page.getByRole("button",{name:/Memory Reviewer.*Reviewer/}).click();
   await page.getByText("Director-curated memory",{exact:true}).click();
-  await page.getByLabel("Show").selectOption("archived");
+  await page.getByRole("combobox",{name:/^Show/}).selectOption("archived");
   await page.locator("summary").filter({hasText:"Review convention"}).waitFor();
-  await page.getByLabel("Show").selectOption("active");
+  await page.getByRole("combobox",{name:/^Show/}).selectOption("active");
   await page.getByLabel("Scope").selectOption("project");
   await page.locator("summary").filter({hasText:"Project convention"}).waitFor();
   console.log("PASS: Named accounts and active/archived scoped memories survive a desktop restart.");
@@ -171,7 +172,7 @@ await visit(async page => {
   assert.ok(await nameInput.evaluate(input=>document.activeElement===input));
   await nameInput.fill("Warehouse QA");
   await page.getByRole("radio",{name:"Business operations",exact:true}).check();
-  await page.getByText(/Starting departments: Operations, Customer Support, Finance/).waitFor();
+  await page.getByText("Operations, Customer Support, Finance",{exact:true}).waitFor();
   await page.getByRole("button",{name:"Create company",exact:true}).click();
   await page.getByRole("heading",{name:"Warehouse QA",exact:true}).waitFor();
   const companies = await invoke("palace_list_worlds",{archived:false});

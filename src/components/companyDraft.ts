@@ -5,6 +5,7 @@ export const templates = [
   {id: "blank", label: "Empty company", departments: []},
 ];
 
+export const starterCompany={name:"My Company",description:"Your first AI company. Rename it in Company settings.",template:"it_company"};
 export const initialCompany={name:"",description:"",template:templates[0].id};
 export type CompanyDraft=typeof initialCompany;
 export function checkDraft({name,description,template}:CompanyDraft){

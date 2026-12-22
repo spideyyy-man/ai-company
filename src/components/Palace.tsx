@@ -6,7 +6,7 @@ import {CompanyNavigationContext, CompanySwitcher} from "./CompanySwitcher";
 import {WorldDetails,type World} from "./WorldDetails";
 import {WorldDirectory} from "./WorldDirectory";
 import {Button,CompanyGuard,Field,useCompanyGuard} from "./CompanyControls";
-import {checkDraft,initialCompany,requestFor,templates} from "./companyDraft";
+import {checkDraft,initialCompany,requestFor,starterCompany,templates} from "./companyDraft";
 import "./Palace.css";
 import "./WorkspaceShell.css";
 
@@ -66,9 +66,14 @@ function CompanyPage({navigate}:{navigate:(action:()=>void)=>void}) {
       setLoaded(true);
       if (!initialized.current) {
         initialized.current = true;
+        // Always open a company's 3D world: the last one visited, otherwise the first active one.
         const remembered = readLastCompany();
-        if (activeWorlds.some(world => world.id === remembered)) select(remembered);
-        else if (remembered) rememberCompany(null);
+        const landing = activeWorlds.find(world => world.id === remembered) ?? activeWorlds[0];
+        if (landing) select(landing.id);
+        else {
+          if (remembered) rememberCompany(null);
+          if (!archivedWorlds.length) void startWithStarter();
+        }
       }
     }).catch(e => { if (current) setError(errorMessage(e)); })
       .finally(() => { if (current) setLoading(false); });
@@ -161,6 +166,20 @@ function CompanyPage({navigate}:{navigate:(action:()=>void)=>void}) {
     } catch (e) { setCreationError(errorMessage(e)); }
     finally { inFlight.current=false;setCreating(false); }
   }
+  // First launch: a ready-made company, so the app opens in a 3D world with no setup.
+  async function startWithStarter() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setCreating(true);
+    try {
+      const world = await invoke<World>("palace_create_world", {...starterCompany, id: crypto.randomUUID()});
+      updateWorld(world);
+      setWelcomeWorld(world.id);
+      rememberCompany(world.id);
+      select(world.id);
+    } catch (e) { setCreationError(errorMessage(e)); }
+    finally { inFlight.current = false; setCreating(false); }
+  }
   function change(next:Partial<typeof draft>){
     setDraft(value=>({...value,...next}));
     setCreationError("");
@@ -174,7 +193,7 @@ function CompanyPage({navigate}:{navigate:(action:()=>void)=>void}) {
       </header>
       {error && <p role="alert">{error}</p>}
       {selected?.id === welcomeWorld && <aside className="company-welcome" aria-label="First steps">
-        <p>Use Departments to set up your teams, People to hire, and Assigned projects to add your first project.</p>
+        <p>Your company is ready. Walk around in the 3D world, hire employees in People and connect an AI account in AI connections. Rename it in Company settings, or switch and add companies from the bar at the top.</p>
         <Button variant="ghost" onClick={() => setWelcomeWorld(null)}>Dismiss setup tips</Button>
       </aside>}
       {selected ? <WorldDetails key={selected.id} world={selected} onChange={updateWorld}/> : <>

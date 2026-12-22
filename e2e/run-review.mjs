@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import path from "node:path";
-import {visit,scratch} from "./desktopFixture.mjs";
+import {visit,scratch, openCompany} from "./desktopFixture.mjs";
 const call=(page,command,args)=>page.evaluate(({command,args})=>window.__TAURI_INTERNALS__.invoke(command,args),{command,args});
 const uid=()=>crypto.randomUUID();
 let fixture;
@@ -27,7 +27,7 @@ await visit(async page=>{
  await assert.rejects(call(page,"palace_submit_run",{worldId:otherId,executionId}),/company|context/i);
  fixture={worldId,workId,executionId};
  await page.reload();
- await page.getByRole("button",{name:"Review fixture",exact:true}).click();
+ await openCompany(page,"Review fixture");
  await page.getByRole("button",{name:"Runs",exact:true}).click();
  await page.getByRole("region",{name:"Execution history"}).locator("summary").filter({hasText:"Test assignment"}).click();
  const search=page.getByRole("searchbox",{name:"Find in output"});
