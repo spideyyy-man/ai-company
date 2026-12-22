@@ -677,7 +677,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 13);
+        assert_eq!(version, 14);
     }
 
     #[cfg(windows)]
@@ -1511,7 +1511,7 @@ mod connectivity_backend_tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 13);
+        assert_eq!(version, 14);
         let accepts_cancelled: bool = conn.execute(
             "INSERT INTO connectivity_executions(id,world_id,account_id,runtime,working_directory,permission_mode,status) VALUES('cancelled-test','w','a','codex','C:/workspace','read_only','cancelled')", [],
         ).is_ok();

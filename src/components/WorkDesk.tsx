@@ -11,6 +11,7 @@ import type { Employee } from "./Workforce";
 import {incompleteArtifact} from "./runHistory";
 
 export interface Work {details?:AssignmentDetails|null;blockedBy?:string[];id:string;project:string;title:string;criteria:string;owner:string;contributor:string|null;state:string;revision:number;reason:string;
+  reviewEvidence?:{reviewRevision:number;deliveryVersion:number;criterion:string;outcome:string;evidence:string}[];
   stages?:{departmentId:string;owner:string;title:string;position:number;state:string}[];
   runs:{state:string;reason:string;created:string}[];
   deliveries:{version:number;content:string;created:string;author:string;adapter:string;model:string}[];events:{state:string;reason:string;created:string}[]}
@@ -105,7 +106,10 @@ export function WorkDesk({worldId,projects,employees,board,archived,busy,act,dep
       {w.deliveries.map(d=><details key={d.version} open={d.version===w.deliveries[0]?.version}><summary>Artifact v{d.version} · {d.model||"Project snapshot"} · {d.created} UTC</summary>{d.adapter?.startsWith("cli-run:")&&<><p>Submitted run <code>{d.adapter.slice(8)}</code>. Review this output against the acceptance criteria.</p>{incompleteArtifact(d.adapter,d.content)&&<p role="alert">This artifact ends with a truncation marker. Its completeness cannot be established from the artifact alone. Check the associated run.</p>}</>}<pre>{d.content}</pre></details>)}
       {canExecute&&w.state==="review"&&<button className="secondary-btn" disabled={busy} onClick={()=>void act("palace_local_draft",{id:w.id,revision:w.revision},"Local model draft ready for review.")}>Draft with owner's local model</button>}
       {canExecute&&w.state==="review"&&<details><summary>Use an external AI provider</summary><p>Send the project snapshot, assignment details including input references, acceptance criteria and employee instructions to the provider configured for the owner. The provider may charge your API account.</p><button disabled={busy} onClick={()=>void act("palace_local_draft",{id:w.id,revision:w.revision,allowCloud:true},"Provider draft ready for review.")}>Send brief to configured provider</button></details>}
-      {canAct&&w.state==="review"&&<form onSubmit={e=>{const f=data(e);void action(w,f.decision,{note:f.note})}}><fieldset disabled={busy}><legend>Review artifact</legend>
+      {canAct&&w.state==="review"&&<form key={`${w.id}-${w.revision}`} onSubmit={e=>{e.preventDefault();const form=new FormData(e.currentTarget);const criteria=w.criteria.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);void action(w,String(form.get("decision")),{note:String(form.get("note")??""),deliveryVersion:Number(form.get("deliveryVersion")),criterionEvidence:criteria.map((_,i)=>({outcome:String(form.get(`outcome-${i}`)??""),evidence:String(form.get(`evidence-${i}`)??"")}))})}}><fieldset disabled={busy||!w.deliveries.length}><legend>Review artifact</legend>
+        <label>Artifact version<select name="deliveryVersion" required>{w.deliveries.slice(0,1).map(d=><option key={d.version} value={d.version}>Artifact v{d.version}</option>)}</select></label>
+        <p>Record your assessment for each criterion. One line in the assignment is treated as one criterion.</p>
+        {w.criteria.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map((criterion,i)=><fieldset key={i}><legend>{criterion}</legend><label>Assessment<select name={`outcome-${i}`} defaultValue="" required><option value="" disabled>Choose an assessment</option><option value="met">Met</option><option value="unmet">Not met</option></select></label><label>Evidence<textarea name={`evidence-${i}`} maxLength={1500} required/></label></fieldset>)}
         <label>Review against criteria<textarea name="note" maxLength={1500} required/></label>
         <label>Decision<select name="decision"><option value="accept">{current&&stages.some(s=>s.state==="waiting")?"Approve and send to next department":"Accept delivery"}</option><option value="revise">Request revision</option></select></label>
         <button>Submit review</button></fieldset></form>}
@@ -115,6 +119,7 @@ export function WorkDesk({worldId,projects,employees,board,archived,busy,act,dep
         </fieldset></form></details>}
       {!!w.runs.length&&<details><summary>Local model runs ({w.runs.length})</summary>{w.runs.map((r,i)=><p key={i}>{r.created} UTC · {r.state} · {r.reason}</p>)}</details>}
       <details><summary>Work history</summary>{w.events.map((e,i)=><p key={i}>{e.created} UTC · {e.state} · {e.reason}</p>)}</details>
+      {!!w.reviewEvidence?.length&&<details><summary>Criterion review history</summary>{w.reviewEvidence.map((e,i)=><article key={`${e.reviewRevision}-${i}`}><strong>Artifact v{e.deliveryVersion} · {e.outcome === "met" ? "Met" : "Not met"}</strong><p>{e.criterion}</p><p>{e.evidence}</p></article>)}</details>}
     </article></Activity>})}
     {tools}
   </section>

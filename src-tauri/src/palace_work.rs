@@ -41,7 +41,18 @@ pub struct Event {
     created: String,
 }
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CriterionEvidence {
+    review_revision: i64,
+    delivery_version: i64,
+    criterion: String,
+    outcome: String,
+    evidence: String,
+}
+#[derive(Serialize)]
 pub struct Work {
+    #[serde(rename = "reviewEvidence")]
+    review_evidence: Vec<CriterionEvidence>,
     details: Option<assignment::Details>,
     #[serde(rename = "blockedBy")]
     blocked_by: Vec<String>,
@@ -68,6 +79,7 @@ pub(crate) fn board(c: &Connection, w: &str) -> R<Vec<Work>> {
     let mut runs=c.prepare("SELECT CASE WHEN state='running' AND started<unixepoch()-360 THEN 'interrupted' ELSE state END, model || CASE WHEN reason='' THEN '' ELSE ' · ' || reason END,datetime(started,'unixepoch')
         FROM palace_local_runs WHERE world_id=?1 AND work_id=?2 ORDER BY started DESC,rowid DESC").map_err(db_error)?;
     let mut stages=c.prepare("SELECT position,department_id,owner,title,state FROM company_stages WHERE world_id=?1 AND work_id=?2 ORDER BY position").map_err(db_error)?;
+    let mut evidence=c.prepare("SELECT review_revision,delivery_version,criterion,outcome,evidence FROM palace_review_evidence WHERE world_id=?1 AND work_id=?2 ORDER BY review_revision DESC,criterion_index").map_err(db_error)?;
     let rows = s
         .query_map([w], |r| {
             let id: String = r.get(0)?;
@@ -106,6 +118,7 @@ pub(crate) fn board(c: &Connection, w: &str) -> R<Vec<Work>> {
             let details = assignment::load(c, w, &id)?;
             let blocked_by = if details.is_some() {assignment::blocked(c, w, &id)?} else {Vec::new()};
             Ok(Work {
+                review_evidence: evidence.query_map(params![w,id],|r|Ok(CriterionEvidence{review_revision:r.get(0)?,delivery_version:r.get(1)?,criterion:r.get(2)?,outcome:r.get(3)?,evidence:r.get(4)?}))?.collect::<rusqlite::Result<Vec<_>>>()?,
                 details,
                 blocked_by,
                 stages,
@@ -265,13 +278,21 @@ pub struct Action {
     note: Option<String>,
     owner: Option<String>,
     contributor: Option<String>,
+    #[serde(default)]
+    delivery_version: Option<i64>,
+    #[serde(default)]
+    criterion_evidence: Option<Vec<ReviewEntry>>,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewEntry { outcome: String, evidence: String }
 
 fn action(c: &Connection, w: &str, id: &str, a: Action) -> R<()> {
     let tx = c.unchecked_transaction().map_err(db_error)?;
-    let (p,task,state,owner,contributor,rev):(String,Option<String>,String,String,Option<String>,i64)=tx.query_row(
-        "SELECT project_id,task_id,state,owner,contributor,revision FROM palace_work WHERE world_id=?1 AND id=?2",[w,id],
-        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).optional().map_err(db_error)?.ok_or("Work not found in this world.")?;
+    let (p,task,state,owner,contributor,rev,criteria):(String,Option<String>,String,String,Option<String>,i64,String)=tx.query_row(
+        "SELECT project_id,task_id,state,owner,contributor,revision,criteria FROM palace_work WHERE world_id=?1 AND id=?2",[w,id],
+        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?))).optional().map_err(db_error)?.ok_or("Work not found in this world.")?;
     if rev != a.revision {
         return Err("This assignment changed. Refresh before continuing.".into());
     }
@@ -282,6 +303,7 @@ fn action(c: &Connection, w: &str, id: &str, a: Action) -> R<()> {
     let current_stage:Option<(i64,String,String)>=tx.query_row("SELECT position,department_id,title FROM company_stages WHERE world_id=?1 AND work_id=?2 AND state='current'",params![w,id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(db_error)?;
     let host_status;
     let note = a.note.as_deref().unwrap_or("").trim();
+    let mut evidence_to_record: Option<(i64, Vec<(String,String,String)>)> = None;
     if note.chars().count() > 1500 {
         return Err("Review notes are limited to 1500 characters.".into());
     }
@@ -345,6 +367,32 @@ fn action(c: &Connection, w: &str, id: &str, a: Action) -> R<()> {
             if note.is_empty() {
                 return Err("Record the review against the acceptance criteria.".into());
             }
+            let latest: Option<i64> = tx.query_row("SELECT MAX(version) FROM palace_deliveries WHERE world_id=?1 AND work_id=?2",params![w,id],|r|r.get(0)).map_err(db_error)?;
+            let version = a.delivery_version.ok_or("Choose the artifact version being reviewed.")?;
+            if latest != Some(version) { return Err("The artifact changed. Refresh before reviewing.".into()); }
+            let (delivery_revision, delivery_criteria): (Option<i64>, Option<String>) = tx.query_row(
+                "SELECT work_revision,criteria_snapshot FROM palace_deliveries WHERE world_id=?1 AND work_id=?2 AND version=?3",
+                params![w,id,version], |r| Ok((r.get(0)?,r.get(1)?))
+            ).map_err(db_error)?;
+            if let (Some(recorded_revision), Some(recorded_criteria)) = (delivery_revision, delivery_criteria.as_deref()) {
+                if recorded_revision.checked_add(1) != Some(rev) || recorded_criteria != criteria {
+                    return Err("The assignment changed since this artifact was created. Generate a new artifact before review.".into());
+                }
+            } else if !criteria.trim().is_empty() {
+                return Err("This older artifact has no recorded assignment snapshot. Generate a new artifact before review.".into());
+            }
+            let criteria: Vec<&str> = criteria.lines().map(str::trim).filter(|s| !s.is_empty()).collect();
+            let empty = Vec::new();
+            let entries = if criteria.is_empty() { a.criterion_evidence.as_ref().unwrap_or(&empty) } else { a.criterion_evidence.as_ref().ok_or("Record evidence for each criterion.")? };
+            if criteria.len() != entries.len() { return Err("Record evidence for every criterion.".into()); }
+            let mut records=Vec::with_capacity(criteria.len());
+            for (criterion,entry) in criteria.iter().zip(entries) {
+                let text=entry.evidence.trim();
+                if !matches!(entry.outcome.as_str(),"met"|"unmet") || text.is_empty() || text.chars().count()>1500 || text.contains('\0') { return Err("Each criterion needs an outcome and evidence.".into()); }
+                if a.kind=="accept" && entry.outcome!="met" { return Err("All criteria must be met before acceptance.".into()); }
+                records.push(((*criterion).to_string(),entry.outcome.clone(),text.to_string()));
+            }
+            evidence_to_record=Some((version,records));
             if a.kind == "accept" {
                 let next_owner = if let Some((position, _, _)) = &current_stage {
                     tx.execute("UPDATE company_stages SET state='done',review_note=?4,delivery_version=(SELECT MAX(version) FROM palace_deliveries WHERE world_id=?1 AND work_id=?2) WHERE world_id=?1 AND work_id=?2 AND position=?3",params![w,id,position,note]).map_err(db_error)?;
@@ -401,6 +449,11 @@ fn action(c: &Connection, w: &str, id: &str, a: Action) -> R<()> {
     };
     tx.execute("UPDATE palace_work SET state=?3,reason=?4,owner=?5,contributor=?6,revision=revision+1 WHERE world_id=?1 AND id=?2",
        params![w,id,next,reason,current_owner,other]).map_err(db_error)?;
+    if let Some((version,records))=evidence_to_record {
+        for (index,(criterion,outcome,evidence)) in records.iter().enumerate() {
+            tx.execute("INSERT INTO palace_review_evidence(world_id,work_id,review_revision,delivery_version,criterion_index,criterion,outcome,evidence) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", params![w,id,rev+1,version,index as i64,criterion,outcome,evidence]).map_err(db_error)?;
+        }
+    }
     tasks::status_in_transaction(&tx, &task, host_status)?;
     tx.commit().map_err(db_error)
 }

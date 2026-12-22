@@ -51,3 +51,10 @@
 .run-history .run-detail .connect-output {background:var(--canvas);border:0;border-inline-start:3px solid var(--accent);padding:16px;font:13px/1.65 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap}
 .pal-workforce .pw-assignment .linked-work {padding:12px 0;border:0;border-radius:0;border-block:1px solid var(--border);background:transparent}
 .linked-work .run-history.compact-history {padding:0;border:0;background:transparent}
+.run-output-search { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin:.5rem 0; }
+.run-output-search label { font-size:.85rem; font-weight:600; }
+.run-output-search input { flex:1 1 12rem; min-width:0; }
+.run-output-search span { font-size:.8rem; min-width:4rem; }
+.run-output-search button { font:inherit; padding:.35rem .65rem; }
+.connect-output mark { background:#886c2e; color:#fff; border-radius:2px; }
+.connect-output mark[data-current="true"] { background:#f0cf79; color:#181710; outline:2px solid #fff; }

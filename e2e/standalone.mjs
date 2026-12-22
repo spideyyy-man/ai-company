@@ -141,6 +141,8 @@ await visit(async page=>{
    await work.getByRole("button",{name:"Generate project brief"}).click();
    if(stage===2)await work.getByText(/Incoming handoff/, {exact:false}).first().waitFor();
    await work.getByLabel("Review against criteria").fill("Verified phase "+stage);
+   for(const assessment of await work.getByLabel("Assessment").all())await assessment.selectOption("met");
+   for(const evidence of await work.getByLabel("Evidence",{exact:true}).all())await evidence.fill("Verified fixture phase "+stage);
    await work.getByRole("button",{name:"Submit review"}).click();
  }
  await work.getByText("accepted",{exact:true}).waitFor();

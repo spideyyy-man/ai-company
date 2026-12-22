@@ -33,6 +33,8 @@ fn step(kind: &str, revision: i64) -> Action {
         note: Some("Reviewed against criteria".into()),
         owner: None,
         contributor: None,
+        delivery_version: if kind == "accept" { Some(if revision >= 4 { 2 } else { 1 }) } else { None },
+        criterion_evidence: if kind == "accept" { Some(vec![ReviewEntry { outcome: "met".into(), evidence: "Verified output".into() }]) } else { None },
     }
 }
 
@@ -68,6 +70,54 @@ fn submitted_cli_output_requires_matching_completed_revision_and_review() {
     action(&c,"w",work,step("accept",2)).unwrap();
     assert_eq!(board(&c,"w").unwrap()[0].state,"accepted");
 }
+#[test]
+fn review_requires_current_delivery_and_complete_met_evidence() {
+    let c = fixture();
+    let id = uuid::Uuid::new_v4().to_string();
+    delegate(&c, "w", &id, Contract { criteria: "First check\nSecond check".into(), ..brief() }).unwrap();
+    action(&c, "w", &id, step("run", 1)).unwrap();
+    let make = |version, entries: Vec<ReviewEntry>| Action {
+        delivery_version: Some(version), criterion_evidence: Some(entries), ..step("accept", 2)
+    };
+    let entry = |outcome: &str, evidence: &str| ReviewEntry { outcome: outcome.into(), evidence: evidence.into() };
+    assert!(action(&c, "z", &id, make(1, vec![entry("met", "a"), entry("met", "b")])).is_err());
+    assert!(action(&c, "w", &id, make(2, vec![entry("met", "a"), entry("met", "b")])).is_err());
+    assert!(action(&c, "w", &id, make(1, vec![entry("met", "a")])).is_err());
+    assert!(action(&c, "w", &id, make(1, vec![entry("met", "a"), entry("unmet", "b")])).is_err());
+    assert!(action(&c, "w", &id, make(1, vec![entry("met", "a"), entry("met", " ")])).is_err());
+    assert_eq!(board(&c, "w").unwrap()[0].state, "review");
+    assert_eq!(c.query_row("SELECT COUNT(*) FROM palace_review_evidence", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    action(&c, "w", &id, make(1, vec![entry("met", "a"), entry("met", "b")])).unwrap();
+    let work = board(&c, "w").unwrap().remove(0);
+    assert_eq!(work.state, "accepted");
+    assert_eq!(work.review_evidence.len(), 2);
+}
+#[test]
+fn review_rejects_changed_delivery_snapshot_without_mutation() {
+    let c = fixture();
+    let id = uuid::Uuid::new_v4().to_string();
+    delegate(&c, "w", &id, brief()).unwrap();
+    action(&c, "w", &id, step("run", 1)).unwrap();
+    c.execute("UPDATE palace_work SET criteria='Changed criteria' WHERE world_id='w' AND id=?1", [&id]).unwrap();
+    assert!(action(&c, "w", &id, step("accept", 2)).is_err());
+    assert_eq!(board(&c, "w").unwrap()[0].state, "review");
+    assert_eq!(c.query_row("SELECT COUNT(*) FROM palace_review_evidence", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+}
+
+#[test]
+fn legacy_empty_criteria_can_be_reviewed_with_a_note() {
+    let c = fixture();
+    let id = uuid::Uuid::new_v4().to_string();
+    delegate(&c, "w", &id, brief()).unwrap();
+    c.execute("UPDATE palace_work SET criteria='' WHERE world_id='w' AND id=?1", [&id]).unwrap();
+    action(&c, "w", &id, step("run", 1)).unwrap();
+    c.execute("UPDATE palace_deliveries SET work_revision=NULL, criteria_snapshot=NULL WHERE world_id='w' AND work_id=?1", [&id]).unwrap();
+    let mut review = step("accept", 2);
+    review.criterion_evidence = None;
+    action(&c, "w", &id, review).unwrap();
+    assert_eq!(board(&c, "w").unwrap()[0].state, "accepted");
+}
+
 #[test]
 fn retries_capacity_scope_and_host_rollback() {
     let c = fixture();

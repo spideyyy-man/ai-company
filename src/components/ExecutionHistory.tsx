@@ -38,13 +38,56 @@ function Timer({run}:{run:RunMetadata}){
 }
 
 export function ExecutionOutput({run}:{run:Execution}){
+  const [term,setTerm]=useState("");
+  const [matchIndex,setMatchIndex]=useState(0);
+  const outputRef=useRef<HTMLPreElement>(null);
+  const output=run.output??"";
+  const matches=useMemo(()=>{
+    const needle=term.trim().toLocaleLowerCase();
+    if(!needle)return [];
+    const haystack=output.toLocaleLowerCase();
+    const found:number[]=[];
+    let offset=0;
+    while(offset<haystack.length){
+      const at=haystack.indexOf(needle,offset);
+      if(at<0)break;
+      found.push(at);
+      offset=at+needle.length;
+    }
+    return found;
+  },[output,term]);
+  const current=matches.length?Math.min(matchIndex,matches.length-1):0;
+  useEffect(()=>{
+    if(!matches.length)return;
+    outputRef.current?.querySelector<HTMLElement>('[data-current="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
+  },[current,matches]);
+  const changeMatch=(delta:number)=>setMatchIndex((current+delta+matches.length)%matches.length);
+  const renderOutput=()=>{
+    if(!matches.length)return output;
+    const length=term.trim().length;
+    const pieces:React.ReactNode[]=[];
+    let start=0;
+    matches.forEach((position,index)=>{
+      pieces.push(output.slice(start,position));
+      pieces.push(<mark key={position} data-current={index===current}>{output.slice(position,position+length)}</mark>);
+      start=position+length;
+    });
+    pieces.push(output.slice(start));
+    return pieces;
+  };
   return <>
     <div className="connect-toolbar">
       <span className="connect-status" data-status={run.status}>{statusLabel(run.status)}</span>
       <span>Exit code: {run.exit_code ?? (activeRun(run)?"Pending":"Unavailable")}</span>
     </div>
     {run.error&&<div><h5>Error details</h5><pre className="connect-output">{run.error}</pre></div>}
-    {run.output?<div><h5>Output</h5><pre className="connect-output">{run.output}</pre></div>:
+    {run.output?<div><h5>Output</h5><div className="run-output-search">
+      <label htmlFor={`run-search-${run.id}`}>Find in output</label>
+      <input id={`run-search-${run.id}`} type="search" value={term} onChange={e=>{setTerm(e.target.value);setMatchIndex(0)}} onKeyDown={e=>{if(e.key==="Enter"&&matches.length){e.preventDefault();changeMatch(e.shiftKey?-1:1)}}} placeholder="Search captured output" />
+      <span role="status" aria-live="polite">{term.trim()?matches.length?`${current+1} of ${matches.length}`:"No matches":""}</span>
+      <button type="button" disabled={!matches.length} onClick={()=>changeMatch(-1)} aria-label="Previous match">Previous</button>
+      <button type="button" disabled={!matches.length} onClick={()=>changeMatch(1)} aria-label="Next match">Next</button>
+    </div><pre ref={outputRef} className="connect-output">{renderOutput()}</pre></div>:
       <EmptyState>{activeRun(run)?"Waiting for output.":"No output was returned."}</EmptyState>}
     <small>{run.output_truncated===true?"Output was truncated at 512 KiB.":run.output_truncated===false?"Output capture is complete.":"Output completeness is unknown."} {run.error_truncated===true?"Error details were truncated.":run.error_truncated===false?"Error capture is complete.":"Error capture completeness is unknown."}</small>
   </>;

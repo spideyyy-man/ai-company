@@ -30,6 +30,12 @@ await visit(async page=>{
  await page.getByRole("button",{name:"Review fixture",exact:true}).click();
  await page.getByRole("button",{name:"Runs",exact:true}).click();
  await page.getByRole("region",{name:"Execution history"}).locator("summary").filter({hasText:"Test assignment"}).click();
+ const search=page.getByRole("searchbox",{name:"Find in output"});
+ await search.fill("fixture");
+ await page.locator("mark[data-current='true']").filter({hasText:"fixture"}).waitFor();
+ await search.fill("no-such-text");
+ assert.equal(await page.locator("mark[data-current='true']").count(),0);
+ await search.clear();
  await page.getByRole("button",{name:"Submit output for review",exact:true}).click();
  await page.getByText("Submitted for review",{exact:true}).waitFor();
  const result=(await call(page,"palace_board",{worldId})).find(w=>w.id===workId);

@@ -77,8 +77,9 @@ fn downgrade_refuses_open_work_and_reopening_restores_closed_contracts() {
     assert!(c.execute_batch(rollback).is_err());
     assert!(c.is_autocommit());
     assert!(assignment::load(&c, "w", &work).unwrap().is_some());
-    action(&c, "w", &work, step("run", 1)).unwrap();
-    action(&c, "w", &work, step("accept", 2)).unwrap();
+    // This is a historical schema fixture, not the current review API.
+    c.execute("UPDATE palace_work SET state='review',revision=revision+1 WHERE world_id='w' AND id=?1", [&work]).unwrap();
+    c.execute("UPDATE palace_work SET state='accepted',revision=revision+1 WHERE world_id='w' AND id=?1", [&work]).unwrap();
     c.execute_batch(rollback).unwrap();
     assert_eq!(
         c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
@@ -99,7 +100,7 @@ fn downgrade_refuses_open_work_and_reopening_restores_closed_contracts() {
             migrated
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            13
+            14
         );
     }
     std::fs::remove_file(path).unwrap();

@@ -26,6 +26,10 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
       - name: Install frontend dependencies
         run: npm ci
       - name: Run frontend tests
@@ -33,4 +37,13 @@ jobs:
       - name: Build frontend
         run: npm run build
       - name: Run Rust tests
-        run: cargo test -j 1 --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml -- --test-threads=1
+        run: cargo test --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml -- --test-threads=1
+      - name: Build debug desktop app
+        run: npm run tauri -- build --debug --no-bundle
+      - name: Upload desktop app
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-company-debug-exe
+          path: src-tauri/target/debug/ai-company.exe
+          if-no-files-found: error
+          retention-days: 7

@@ -76,6 +76,8 @@ await visit(async page=>{
  const article=page.locator('.pw-assignment:visible').filter({has:page.getByRole('heading',{name:'Fixture route',exact:true})});
  await button(article,'Generate project brief').click();
  await article.getByLabel('Review against criteria').fill('Approved for fixture handoff.');
+ for (const assessment of await article.getByLabel('Assessment').all()) await assessment.selectOption('met');
+ for (const evidence of await article.getByLabel('Evidence',{exact:true}).all()) await evidence.fill('Fixture handoff verified.');
  await button(article,'Submit review').click();
  await button(article,'Generate project brief').waitFor();
  const next=await assignment();
@@ -87,6 +89,8 @@ await visit(async page=>{
  assert.ok(handed.deliveries[0].content.includes('Approved for fixture handoff.'));
  assert.equal(handed.deliveries[0].author,employees[1]);
  await article.getByLabel('Review against criteria').fill('Verified incoming review.');
+ for (const assessment of await article.getByLabel('Assessment').all()) await assessment.selectOption('met');
+ for (const evidence of await article.getByLabel('Evidence',{exact:true}).all()) await evidence.fill('Incoming review verified.');
  await button(article,'Submit review').click();
  await article.getByText('accepted',{exact:true}).waitFor();
  const final=await assignment();

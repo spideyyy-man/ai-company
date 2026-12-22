@@ -140,6 +140,8 @@ await visit(async page=>{
     const prerequisite=article(page,priorTitle);
     await button(prerequisite,"Generate project brief").click();
     await field(prerequisite,"Review against criteria").fill("Count verified using the saved snapshot.");
+    for (const assessment of await prerequisite.getByLabel("Assessment").all()) await assessment.selectOption("met");
+    for (const evidence of await prerequisite.getByLabel("Evidence",{exact:true}).all()) await evidence.fill("Count verified against snapshot.");
     await button(prerequisite,"Submit review").click();
     await prerequisite.getByText("accepted",{exact:true}).waitFor();
     await generate.click();
