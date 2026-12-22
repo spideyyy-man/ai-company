@@ -1,5 +1,5 @@
-import {EmployeeUpperBody,employeeLook} from "./EmployeeCharacter";
-import {useMemo,useRef} from "react";
+import {ContactShadow,EmployeeUpperBody,employeeLook} from "./EmployeeCharacter";
+import {useEffect,useMemo,useRef} from "react";
 import {useFrame} from "@react-three/fiber";
 import {Group,Vector3} from "three";
 import {Box,Print} from "./OfficePrimitives";
@@ -20,8 +20,11 @@ export function ReviewWalk({person,room,end,index,work,open}:{person:Seat;room:D
  const walking=distance.current<total;body.current.rotation.y=walking?Math.atan2(points[i+1].x-points[i].x,points[i+1].z-points[i].z):Math.PI*.8;
  const swing=walking?Math.sin(distance.current*6)*.38:0;if(left.current)left.current.rotation.x=swing;if(right.current)right.current.rotation.x=-swing;
  });
+ // A moving figure would leave its shadow behind in the static shadow map; the contact shadow follows it instead.
+ useEffect(()=>{body.current?.traverse(o=>{o.castShadow=false})},[]);
  const look=employeeLook(person.id);
  return <group ref={body} onClick={e=>{e.stopPropagation();open()}}>
+ <ContactShadow/>
  <group position-y={.86}><EmployeeUpperBody look={look} seated={false}/></group>
  {[-1,1].map(k=><group key={k}><group ref={k<0?left:right} position={[k*.11,.79,0]}><mesh position-y={-.36} castShadow><capsuleGeometry args={[.087,.54,4,12]}/><meshStandardMaterial color={look.trousers}/></mesh><Box p={[0,-.72,.046]} s={[.16,.095,.25]} c="#352e2a"/></group>
  </group>)}

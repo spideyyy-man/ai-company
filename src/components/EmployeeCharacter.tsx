@@ -1,11 +1,24 @@
 import {useMemo,useRef} from "react";
-import {Group} from "three";
+import {CanvasTexture,Group} from "three";
 import {useFrame} from "@react-three/fiber";
 import {Box} from "./OfficePrimitives";
 
 type Vec=[number,number,number];
 export function Oval({p,s,c}:{p:Vec;s:Vec;c:string}){
  return <mesh position={p} scale={s} castShadow><sphereGeometry args={[1,14,10]}/><meshStandardMaterial color={c} roughness={.76}/></mesh>
+}
+let blob:CanvasTexture|undefined;
+function blobTexture(){
+ if(blob)return blob;
+ const canvas=document.createElement("canvas");canvas.width=canvas.height=64;
+ const ctx=canvas.getContext("2d")!,g=ctx.createRadialGradient(32,32,0,32,32,32);
+ g.addColorStop(0,"rgba(0,0,0,1)");g.addColorStop(.55,"rgba(0,0,0,.45)");g.addColorStop(1,"rgba(0,0,0,0)");
+ ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
+ return blob=new CanvasTexture(canvas);
+}
+// Soft ground contact that moves with a figure; the sun's shadow map is only redrawn when the camera's route changes.
+export function ContactShadow({size=.72,opacity=.42}:{size?:number;opacity?:number}){
+ return <mesh rotation-x={-Math.PI/2} position-y={.006} renderOrder={1}><planeGeometry args={[size,size]}/><meshBasicMaterial map={blobTexture()} transparent opacity={opacity} depthWrite={false} toneMapped={false}/></mesh>
 }
 export function employeeLook(id:string){
  let seed=0;
