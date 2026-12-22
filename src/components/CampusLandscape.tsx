@@ -1,17 +1,54 @@
-import {useMemo,useEffect} from "react";
+import {useMemo,useEffect,useState} from "react";
 import {BoxGeometry,BufferGeometry,Float32BufferAttribute,Color,DoubleSide,InstancedMesh,Matrix4,MeshStandardMaterial} from "three";
 import {photoMaterial} from "./photoDetail";
 import {PhotoSlab} from "./PhotoSlab";
-import { CampusAssets, useCampusKit } from "./CampusAssets";
+import { CampusAssets, kitPineSites, useCampusKit } from "./CampusAssets";
 import {CampusSurface} from "./CampusSurface";
 import {Box} from "./OfficePrimitives";
 import {campusProps,type DepartmentPlan} from "../scene/officeLayout";
-import {Group,Mesh,Object3D} from "three";
+import {Group,Mesh,MeshBasicMaterial,Object3D,PlaneGeometry,SRGBColorSpace,Texture,TextureLoader} from "three";
+import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import {useThree} from "@react-three/fiber";
 import {ShorelineKit,bankX} from "./ShorelineKit";
 const shoreNames=["ShorelineGranite"];
 // "Rock Moss Set 01" (Poly Haven, CC0), simplified in Blender; see docs/campus/ASSET_SOURCES.md.
 const rockNames=["Rock1","Rock2","Rock3","Rock4","Rock5","Rock6"];
+// Distant trees are two crossed cut-out pictures rendered in Blender from the scanned trees:
+// "Island Tree 02" and "Fir Sapling" (Poly Haven, CC0). Frame = picture height / tree height.
+const cardFiles={broadleaf:"/palace/forest-broadleaf.webp",fir:"/palace/forest-fir.webp"},cardFrame={broadleaf:4.29/3.41,fir:1.33/1.30};
+type Cards={broadleaf:Texture;fir:Texture};
+function useForestCards(){
+ const [cards,setCards]=useState<Cards|null>(null);
+ useEffect(()=>{
+   let live=true;const loader=new TextureLoader();
+   Promise.all([loader.loadAsync(cardFiles.broadleaf),loader.loadAsync(cardFiles.fir)]).then(([broadleaf,fir])=>{
+     for(const texture of [broadleaf,fir])texture.colorSpace=SRGBColorSpace;
+     if(live)setCards({broadleaf,fir});else{broadleaf.dispose();fir.dispose()}
+   },()=>{/* Faceted trees stay if the pictures are unavailable. */});
+   return ()=>{live=false};
+ },[]);
+ useEffect(()=>()=>{cards?.broadleaf.dispose();cards?.fir.dispose()},[cards]);
+ return cards;
+}
+function ForestCards({cards,trees}:{cards:Cards;trees:[number,number,number,boolean][]}){
+ const meshes=useMemo(()=>(["broadleaf","fir"] as const).map(kind=>{
+   const plane=new PlaneGeometry(1,1).translate(0,.5,0);
+   const geometry=mergeGeometries([plane,plane.clone().rotateY(Math.PI/2)])!;plane.dispose();
+   const material=new MeshBasicMaterial({map:cards[kind],alphaTest:.5,side:DoubleSide,color:"#d9dccf"});
+   const mine=trees.filter(tree=>tree[3]===(kind==="fir"));
+   const mesh=new InstancedMesh(geometry,material,mine.length),pose=new Object3D();
+   mine.forEach(([x,z,h],i)=>{
+     pose.position.set(x,-.09,z);pose.rotation.set(0,(x*3.1+z*1.7)%6.28,0);
+     // Faceted pines were drawn taller than their trunk height; the fir picture is slender, so widen it a little.
+     pose.scale.set(h*cardFrame[kind]*(kind==="fir"?1.25:1.1),h*cardFrame[kind]*(kind==="fir"?1.1:1),h*cardFrame[kind]*(kind==="fir"?1.25:1.1));
+     pose.updateMatrix();mesh.setMatrixAt(i,pose.matrix);
+   });
+   mesh.computeBoundingSphere();
+   return mesh;
+ }),[cards,trees]);
+ useEffect(()=>()=>meshes.forEach(mesh=>{mesh.geometry.dispose();(mesh.material as MeshBasicMaterial).dispose();mesh.dispose()}),[meshes]);
+ return <>{meshes.map((mesh,i)=><primitive key={i} object={mesh}/>)}</>;
+}
 function ShoreRocks({kit,stones}:{kit:Group;stones:Point[]}){
  const meshes=useMemo(()=>rockNames.map((name,k)=>{
    const source=kit.getObjectByName(name) as Mesh;
@@ -34,8 +71,8 @@ function ShoreRocks({kit,stones}:{kit:Group;stones:Point[]}){
  return <>{meshes.map((mesh,i)=><primitive key={i} object={mesh}/>)}</>;
 }
 type Point=[number,number,number];
-function terrain(end:number, rooms:DepartmentPlan[], useAuthoredRidges:boolean,stoneKit:boolean,scanRocks:boolean){
- const positions:number[]=[],colors:number[]=[],stones:Point[]=[];
+function terrain(end:number, rooms:DepartmentPlan[], useAuthoredRidges:boolean,stoneKit:boolean,scanRocks:boolean,treeCards:boolean){
+ const positions:number[]=[],colors:number[]=[],stones:Point[]=[],trees:[number,number,number,boolean][]=[];
  let seed=4912;
  function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
  function triangle(a:Point,b:Point,c:Point,tint:string,light=1){
@@ -101,13 +138,15 @@ function terrain(end:number, rooms:DepartmentPlan[], useAuthoredRidges:boolean,s
    if(Math.abs(x)<22&&z>end-12&&z<40)continue;
    if(x>19&&x<44&&z>end-20&&z<32)continue;
    if(useAuthoredRidges&&((Math.abs(x)<34&&z>-29&&z<22)||Math.hypot(x,z-end*.34)>63))continue;
-   const h=(i===0?4.5:2.1)+random()*3.3;
+   const h=(i===0?4.5:2.1)+random()*3.3,mark=positions.length;
    trunk(x,z,h*.68,h*.048);
    if(pine)crown(x,h*.14,z,h*.24,h*.86,tint,true);
    else {
     crown(x,h*.36,z,h*.34,h*.65,tint);
     crown(x+h*.18,h*.30,z-h*.10,h*.22,h*.43,tint);
    }
+   // Photographed tree cards replace the faceted trees; the crowns are still built so the seeded layout stays the same.
+   if(treeCards){positions.length=colors.length=mark;trees.push([x,z,h,pine])}
   }
  }
  // Clumps stay outside all paved paths. Keep a single draw call for the meadow.
@@ -147,7 +186,7 @@ function terrain(end:number, rooms:DepartmentPlan[], useAuthoredRidges:boolean,s
    triangle([rx-.03,-.06,rz],[rx+.08,h,rz+.06],[rx+.04,-.06,rz],"#808a58");
   }
  }
- const geometry=new BufferGeometry();geometry.setAttribute("position",new Float32BufferAttribute(positions,3));geometry.setAttribute("color",new Float32BufferAttribute(colors,3));geometry.computeVertexNormals();geometry.userData.stones=stones;return geometry
+ const geometry=new BufferGeometry();geometry.setAttribute("position",new Float32BufferAttribute(positions,3));geometry.setAttribute("color",new Float32BufferAttribute(colors,3));geometry.computeVertexNormals();geometry.userData.stones=stones;geometry.userData.trees=trees;return geometry
 }
 function Roof({room}:{room:DepartmentPlan}){
  const tint=/testing|qa/i.test(room.name)?"#82504a":/backend/i.test(room.name)?"#376065":/research/i.test(room.name)?"#a67946":"#587562";
@@ -185,13 +224,17 @@ export function CampusLandscape({rooms,end}:{rooms:DepartmentPlan[];end:number})
  const gl=useThree(state=>state.gl);
  useEffect(()=>{gl.domElement.dataset.shoreline=String(shore instanceof Mesh)},[gl,shore]);
  const rocks=useCampusKit("shore-rocks",rockNames);
- const land=useMemo(()=>terrain(end,rooms,Boolean(kit),shore instanceof Mesh,Boolean(rocks)),[end,rooms,kit,shore,rocks]);useEffect(()=>()=>land.dispose(),[land]);
+ const cards=useForestCards();
+ const land=useMemo(()=>terrain(end,rooms,Boolean(kit),shore instanceof Mesh,Boolean(rocks),Boolean(cards)),[end,rooms,kit,shore,rocks,cards]);useEffect(()=>()=>land.dispose(),[land]);
  const landMaterial=useMemo(()=>photoMaterial("grass",{vertexColors:true,side:DoubleSide,roughness:1}),[]);useEffect(()=>()=>landMaterial.dispose(),[landMaterial]);
+ // Kit pine heights: the Blender kit pine stands about 5.4 m at scale 1.
+ const forest=useMemo(()=>[...land.userData.trees,...(kit?kitPineSites(end).map(([x,z,s])=>[x,z,5.4*s,true]):[])],[land,kit,end]);
  const length=12-end;
  return <>
  {shore instanceof Mesh&&<ShorelineKit source={shore} end={end}/>}
  {rocks&&<ShoreRocks kit={rocks} stones={land.userData.stones as Point[]}/>}
- {kit?<CampusAssets kit={kit} end={end}/>:campusProps(end).map(prop=><Box key={prop.x+","+prop.z} p={[prop.x,prop.kind==="Bench"?.24:.49,prop.z]} s={[prop.halfX*2,prop.kind==="Bench"?.48:.98,prop.halfZ*2]} c="#776a53"/>)}
+ {cards&&<ForestCards cards={cards} trees={forest}/>}
+ {kit?<CampusAssets kit={kit} end={end} cardPines={Boolean(cards)}/>:campusProps(end).map(prop=><Box key={prop.x+","+prop.z} p={[prop.x,prop.kind==="Bench"?.24:.49,prop.z]} s={[prop.halfX*2,prop.kind==="Bench"?.48:.98,prop.halfZ*2]} c="#776a53"/>)}
  <mesh geometry={land} material={landMaterial}/>
  <CampusSurface kind={0} x={0} y={-.08} z={(12+end)/2} w={160} h={200+length} color="#91a47d"/>
  <CampusSurface kind={1} x={34} y={-.025} z={(end+11)/2} w={29} h={42-end} color="#548e89"/>

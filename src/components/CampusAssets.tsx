@@ -77,7 +77,21 @@ function copyPart(kit: Group, name: string, x: number, y: number, z: number, sca
 // Match the four existing tree pivots. Distant positions keep the campus kit.
 const canopySites = [[-10.6,10.4,.86,-1.3],[10.6,10.4,.86,1.3],[21.3,11,.90,.45],[21.46,-5,1.20,3.2]] as const;
 
-export function CampusAssets({ kit, end }: { kit: Group; end: number }) {
+/** Where the kit pines stand, as [x, z, scale]; the photographed forest draws them when its pictures load. */
+export function kitPineSites(end: number) {
+  const sites: [number, number, number][] = [];
+  for (const [side, offsets] of [[-1, [12.5, 4.6, -6, -14, -23]], [1, [11, 7.5, -5, -16, -25]]] as const) {
+    for (const [index, z] of offsets.entries()) {
+      if (!(index % 2)) continue;
+      const x = side < 0 ? -(21.1 + (index % 3) * 2.35) : 46.6 + index * .65;
+      sites.push([x, z, .90 + (index % 3) * .15]);
+    }
+  }
+  for (const side of [-1, 1]) sites.push([side * 6.9, end + 5.7, .97]);
+  return sites;
+}
+
+export function CampusAssets({ kit, end, cardPines = false }: { kit: Group; end: number; cardPines?: boolean }) {
   const { gl, invalidate } = useThree();
   const enabled = new URLSearchParams(window.location.search).get("canopy") !== "0";
   const tree = useCampusKit("island-tree", treeNames, enabled);
@@ -126,19 +140,20 @@ export function CampusAssets({ kit, end }: { kit: Group; end: number }) {
         if ((canopy || tree) && side === 1 && (index === 0 || index === 2)) continue;
         const x = side < 0 ? -(21.1 + (index % 3) * 2.35) : index % 2 === 0 ? 21.3 + index * .08 : 46.6 + index * .65;
         const scale = .90 + (index % 3) * .15;
+        if (index % 2 && cardPines) continue;
         group.add(tree && !(index % 2) ? realTree(tree, x, z, scale, index * 1.6) : copyPart(kit, index % 2 ? "Pine" : "Alder", x, -.075, z, scale, index * 1.6));
       }
     }
     for (const side of [-1, 1]) {
       if (!canopy && !tree) group.add(copyPart(kit, "Alder", side * 10.6, -.075, 10.4, .86, side * 1.3));
-      group.add(copyPart(kit, "Pine", side * 6.9, -.075, end + 5.7, .97, side * 2.1));
+      if (!cardPines) group.add(copyPart(kit, "Pine", side * 6.9, -.075, end + 5.7, .97, side * 2.1));
     }
     if (tree) for (const [x, z, scale, angle] of canopySites) group.add(realTree(tree, x, z, scale, angle));
     for (const prop of campusProps(end)) {
       group.add(copyPart(kit, prop.kind, prop.x, 0, prop.z, 1, prop.angle));
     }
     return group;
-  }, [kit, end, canopy, tree]);
+  }, [kit, end, canopy, tree, cardPines]);
   useEffect(() => {
     gl.shadowMap.needsUpdate = true;
     invalidate();

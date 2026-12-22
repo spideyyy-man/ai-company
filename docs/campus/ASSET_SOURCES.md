@@ -39,3 +39,4 @@ From Poly Haven, CC0, the 1K glTF versions, reduced in Blender 5.3 (leaf and twi
 - `public/palace/shore-rocks.glb`: "Rock Moss Set 01" (https://polyhaven.com/a/rock_moss_set_01), six rocks of 700 triangles. Used along the lake shore at the old stone positions.
 
 If either file fails to load, the earlier Blender kit trees and faceted stones remain.
+- `public/palace/forest-broadleaf.webp` and `public/palace/forest-fir.webp`: cut-out pictures rendered in Blender (EEVEE, orthographic, transparent) from the full "Island Tree 02" scan and from "Fir Sapling" (https://polyhaven.com/a/fir_sapling), CC0. The distant forest and the kit pine sites draw them as two crossed cards per tree; the faceted trees remain if they fail to load.
