@@ -1,49 +1,203 @@
-//! Read-only project directory browsing. This is not an OS sandbox.
+//! Read-only project directory browsing confined to the approved project root.
+//!
+//! Confinement model (Windows only; every other platform fails closed):
+//! - Every directory from the volume root down to the listed folder is opened with
+//!   `FILE_FLAG_OPEN_REPARSE_POINT` and without `FILE_SHARE_DELETE`, and all of those
+//!   handles stay open until enumeration finishes. Without delete sharing no other
+//!   process can rename, delete or replace any directory in that chain while we hold it.
+//! - Each opened directory must not be a reparse point (symlink, junction, mount point),
+//!   and its final path must be exactly the expected one. A swapped or redirected folder
+//!   therefore fails before it is used.
+//! - Enumeration reads entries from the held handle (`GetFileInformationByHandleEx`),
+//!   never by pathname, so nothing can be redirected between the check and the listing.
+//! - Network (UNC) roots, roots inside redirected folders and unusual names are rejected
+//!   instead of falling back to pathname traversal.
+//! This limits this browser operation only. It does not sandbox worker processes.
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
-use std::path::{Component, Path, PathBuf};
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 pub struct WorkspaceEntry {
     pub name: String,
     pub kind: &'static str,
 }
 
-// Windows junctions and other reparse points are not always reported as symbolic
-// links. Reject all reparse points until traversal is performed through handles.
-fn is_link_or_reparse(metadata: &std::fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        metadata.file_type().is_symlink() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-    }
-    #[cfg(not(windows))]
-    {
-        metadata.file_type().is_symlink()
-    }
+const MAX_ENTRIES: usize = 1000;
+const MAX_DEPTH: usize = 64;
+
+fn valid_name(name: &str) -> bool {
+    const RESERVED: [&str; 22] = ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"];
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    !name.is_empty()
+        && name.len() <= 255
+        && name != "."
+        && name != ".."
+        // Windows silently strips trailing dots and spaces, which would alias another name.
+        && !name.ends_with(['.', ' '])
+        // ':' covers drive-relative paths and alternate data streams.
+        && !name.chars().any(|c| c < ' ' || "<>:\"/\\|?*".contains(c))
+        && !RESERVED.contains(&stem.as_str())
 }
 
-fn resolve_directory(root: &Path, relative: &str) -> Result<PathBuf, String> {
-    let root = root.canonicalize().map_err(|_| "Project folder is unavailable.")?;
-    if !root.is_dir() { return Err("Project folder is unavailable.".into()); }
-    let mut path = root.clone();
-    for part in Path::new(relative).components() {
-        match part {
-            Component::Normal(name) => {
-                path.push(name);
-                let metadata = std::fs::symlink_metadata(&path).map_err(|_| "Folder is unavailable.")?;
-                if is_link_or_reparse(&metadata) { return Err("Linked folders cannot be browsed.".into()); }
-                let canonical = path.canonicalize().map_err(|_| "Folder is unavailable.")?;
-                if !canonical.starts_with(&root) { return Err("Folder is outside the project.".into()); }
-                path = canonical;
-            }
-            Component::CurDir => {},
-            _ => return Err("Choose a folder inside the project.".into()),
+fn parse_relative(relative: &str) -> Result<Vec<String>, String> {
+    if relative.starts_with(['/', '\\']) {
+        return Err("Choose a folder inside the project.".into());
+    }
+    let mut parts = Vec::new();
+    for part in relative.split(['/', '\\']) {
+        if part.is_empty() || part == "." { continue; }
+        if !valid_name(part) { return Err("Choose a folder inside the project.".into()); }
+        parts.push(part.to_owned());
+    }
+    if parts.len() > MAX_DEPTH { return Err("This folder is nested too deeply.".into()); }
+    Ok(parts)
+}
+
+/// Splits a stored project root into its drive and folder names. Only local drive paths
+/// such as `C:\work\project` are accepted.
+fn parse_root(root: &str) -> Result<(char, Vec<String>), String> {
+    let unavailable = || String::from("Project folder is unavailable.");
+    let root = root.replace('/', "\\");
+    let bytes = root.as_bytes();
+    if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes[2] != b'\\' {
+        return Err("Only project folders on a local drive can be browsed.".into());
+    }
+    let mut parts = Vec::new();
+    for part in root[3..].split('\\') {
+        if part.is_empty() { continue; }
+        if !valid_name(part) { return Err(unavailable()); }
+        parts.push(part.to_owned());
+    }
+    Ok((bytes[0].to_ascii_uppercase() as char, parts))
+}
+
+#[cfg(windows)]
+mod confined {
+    use super::{WorkspaceEntry, MAX_ENTRIES};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FileAttributeTagInfo, FileFullDirectoryInfo, FileFullDirectoryRestartInfo,
+        GetFileInformationByHandleEx, GetFinalPathNameByHandleW, FILE_ATTRIBUTE_DIRECTORY,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_FULL_DIR_INFO, FILE_LIST_DIRECTORY, FILE_NAME_NORMALIZED,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, SYNCHRONIZE, VOLUME_NAME_DOS,
+    };
+
+    /// The held chain of directory handles. Dropping it closes every handle.
+    pub struct ConfinedDir {
+        _ancestors: Vec<OwnedHandle>,
+        target: OwnedHandle,
+    }
+
+    fn open_dir(path: &str, list: bool) -> Option<OwnedHandle> {
+        let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+        let access = FILE_READ_ATTRIBUTES | SYNCHRONIZE | if list { FILE_LIST_DIRECTORY } else { 0 };
+        // SAFETY: `wide` is NUL-terminated and outlives the call; null security attributes
+        // and template handle are allowed. FILE_SHARE_DELETE is deliberately omitted.
+        let handle = unsafe {
+            CreateFileW(wide.as_ptr(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, std::ptr::null_mut())
+        };
+        if handle == INVALID_HANDLE_VALUE || handle.is_null() { return None; }
+        // SAFETY: a valid handle that we exclusively own from here on.
+        Some(unsafe { OwnedHandle::from_raw_handle(handle) })
+    }
+
+    fn is_plain_directory(handle: &OwnedHandle) -> bool {
+        let mut info = FILE_ATTRIBUTE_TAG_INFO { FileAttributes: 0, ReparseTag: 0 };
+        // SAFETY: the buffer is a correctly sized FILE_ATTRIBUTE_TAG_INFO.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(handle.as_raw_handle(), FileAttributeTagInfo,
+                (&mut info as *mut FILE_ATTRIBUTE_TAG_INFO).cast(), std::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32)
+        };
+        ok != 0 && info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 && info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0
+    }
+
+    fn final_path(handle: &OwnedHandle) -> Option<String> {
+        let mut buf = vec![0u16; 1024];
+        loop {
+            // SAFETY: buf has the stated capacity in u16 units.
+            let n = unsafe {
+                GetFinalPathNameByHandleW(handle.as_raw_handle(), buf.as_mut_ptr(), buf.len() as u32, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS)
+            } as usize;
+            if n == 0 { return None; }
+            if n < buf.len() { return String::from_utf16(&buf[..n]).ok(); }
+            if n > 32_768 { return None; }
+            buf.resize(n + 1, 0);
         }
     }
-    if !path.is_dir() { return Err("Choose a folder inside the project.".into()); }
-    Ok(path)
+
+    fn same_path(a: &str, b: &str) -> bool {
+        a.trim_end_matches('\\').to_uppercase() == b.trim_end_matches('\\').to_uppercase()
+    }
+
+    /// Opens and pins every directory from the volume root to `root\relative`.
+    pub fn open(drive: char, root: &[String], relative: &[String]) -> Result<ConfinedDir, String> {
+        let mut expected = format!("\\\\?\\{drive}:\\");
+        let names: Vec<&String> = root.iter().chain(relative).collect();
+        let mut held = Vec::with_capacity(names.len() + 1);
+        for depth in 0..=names.len() {
+            if depth > 0 {
+                if !expected.ends_with('\\') { expected.push('\\'); }
+                expected.push_str(names[depth - 1]);
+            }
+            let in_root = depth <= root.len();
+            let fail = || String::from(if in_root { "Project folder is unavailable, or it is inside a linked folder." } else { "Folder is unavailable, linked or outside the project." });
+            let handle = open_dir(&expected, depth == names.len()).ok_or_else(fail)?;
+            // The volume root reports directory attributes; everything below must be a real folder.
+            if depth > 0 && !is_plain_directory(&handle) { return Err(fail()); }
+            if !final_path(&handle).is_some_and(|actual| same_path(&actual, &expected)) { return Err(fail()); }
+            held.push(handle);
+        }
+        let target = held.pop().expect("at least the volume root is open");
+        Ok(ConfinedDir { _ancestors: held, target })
+    }
+
+    /// Lists the pinned directory from its handle.
+    pub fn entries(dir: &ConfinedDir) -> Result<Vec<WorkspaceEntry>, String> {
+        let mut buf = vec![0u64; 8192]; // 64 KiB, 8-byte aligned as the entries require
+        let bytes = buf.len() * 8;
+        let name_offset = std::mem::offset_of!(FILE_FULL_DIR_INFO, FileName);
+        let mut entries = Vec::new();
+        let mut class = FileFullDirectoryRestartInfo;
+        loop {
+            // SAFETY: buf is writable for `bytes` bytes.
+            let ok = unsafe { GetFileInformationByHandleEx(dir.target.as_raw_handle(), class, buf.as_mut_ptr().cast(), bytes as u32) };
+            if ok == 0 {
+                // SAFETY: reads the calling thread's last error.
+                if unsafe { GetLastError() } == ERROR_NO_MORE_FILES { break; }
+                return Err("Unable to read the folder.".into());
+            }
+            class = FileFullDirectoryInfo;
+            let base = buf.as_ptr().cast::<u8>();
+            let mut offset = 0usize;
+            loop {
+                if offset + name_offset > bytes { return Err("Unable to read the folder.".into()); }
+                // SAFETY: the header lies inside buf (checked above) and is 8-byte aligned.
+                let info = unsafe { &*base.add(offset).cast::<FILE_FULL_DIR_INFO>() };
+                let len = info.FileNameLength as usize;
+                if offset + name_offset + len > bytes { return Err("Unable to read the folder.".into()); }
+                // SAFETY: the name lies inside buf (checked above); u16 alignment holds.
+                let raw = unsafe { std::slice::from_raw_parts(base.add(offset + name_offset).cast::<u16>(), len / 2) };
+                let attributes = info.FileAttributes;
+                if attributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+                    if let Ok(name) = String::from_utf16(raw) {
+                        if name != "." && name != ".." {
+                            let kind = if attributes & FILE_ATTRIBUTE_DIRECTORY != 0 { "folder" } else { "file" };
+                            entries.push(WorkspaceEntry { name, kind });
+                            if entries.len() > MAX_ENTRIES {
+                                return Err(format!("This folder has more than {MAX_ENTRIES} entries. Choose a smaller folder."));
+                            }
+                        }
+                    }
+                }
+                if info.NextEntryOffset == 0 { break; }
+                offset += info.NextEntryOffset as usize;
+            }
+        }
+        Ok(entries)
+    }
 }
 
 pub fn list(conn: &Connection, world: &str, project: &str, relative: &str) -> Result<Vec<WorkspaceEntry>, String> {
@@ -52,50 +206,166 @@ pub fn list(conn: &Connection, world: &str, project: &str, relative: &str) -> Re
         params![world, project], |row| row.get(0),
     ).optional().map_err(|_| "Project access could not be checked.")?;
     let folder = folder.ok_or("Connect an active company and project folder first.")?;
-    let path = resolve_directory(Path::new(&folder), relative)?;
-    let mut entries = Vec::new();
-    for item in std::fs::read_dir(path).map_err(|_| "Unable to read the folder.")? {
-        let item = item.map_err(|_| "Unable to read the folder.")?;
-        let metadata = std::fs::symlink_metadata(item.path()).map_err(|_| "Unable to read a folder entry.")?;
-        if is_link_or_reparse(&metadata) { continue; }
-        let ty = metadata.file_type();
-        let Some(name) = item.file_name().to_str().map(str::to_owned) else { continue };
-        let kind = if ty.is_dir() { "folder" } else if ty.is_file() { "file" } else { continue };
-        entries.push(WorkspaceEntry { name, kind });
-        if entries.len() > 1000 { return Err("This folder has more than 1000 entries. Choose a smaller folder.".into()); }
-    }
-    entries.sort_by(|a,b| a.kind.cmp(b.kind).reverse().then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    let relative = parse_relative(relative)?;
+    let (drive, root) = parse_root(&folder)?;
+    list_confined(drive, &root, &relative)
+}
+
+#[cfg(windows)]
+fn list_confined(drive: char, root: &[String], relative: &[String]) -> Result<Vec<WorkspaceEntry>, String> {
+    let dir = confined::open(drive, root, relative)?;
+    let mut entries = confined::entries(&dir)?;
+    drop(dir); // the handles stay open until enumeration has finished
+    entries.sort_by(|a, b| a.kind.cmp(b.kind).reverse().then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     Ok(entries)
 }
 
-#[cfg(test)]
+#[cfg(not(windows))]
+fn list_confined(_: char, _: &[String], _: &[String]) -> Result<Vec<WorkspaceEntry>, String> {
+    Err("Project browsing is only supported on Windows.".into())
+}
+
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    use std::path::{Path, PathBuf};
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let p = std::env::temp_dir().join(format!("workspace-{tag}-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&p).unwrap();
+            // Use the resolved path so a redirected TEMP folder does not fail the root check.
+            TempDir(std::fs::canonicalize(&p).unwrap().to_str().unwrap().trim_start_matches(r"\\?\").into())
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+
+    fn junction(link: &Path, target: &Path) -> bool {
+        std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target)
+            .stdout(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
+    }
+
+    fn names(root: &Path, relative: &str) -> Result<Vec<String>, String> {
+        let (drive, parts) = parse_root(root.to_str().unwrap())?;
+        Ok(list_confined(drive, &parts, &parse_relative(relative)?)?.into_iter().map(|e| e.name).collect())
+    }
+
+    fn fixture() -> (TempDir, PathBuf, PathBuf) {
+        let t = TempDir::new("fixture");
+        let (project, outside) = (t.0.join("project"), t.0.join("outside"));
+        std::fs::create_dir_all(project.join("inside")).unwrap();
+        std::fs::write(project.join("inside").join("visible.txt"), b"fixture").unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("secret-outside.txt"), b"secret").unwrap();
+        (t, project, outside)
+    }
+
     #[test]
-    fn rejects_escape_and_absolute_paths() {
-        let temp = std::env::temp_dir().join(format!("workspace-path-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&temp).unwrap();
-        std::fs::create_dir(temp.join("inside")).unwrap();
-        assert!(resolve_directory(&temp, "inside").is_ok());
-        assert!(resolve_directory(&temp, "../outside").is_err());
-        assert!(resolve_directory(&temp, temp.to_str().unwrap()).is_err());
-        std::fs::remove_dir_all(temp).unwrap();
+    fn rejects_escape_absolute_and_malformed_paths() {
+        for bad in ["../outside", "inside/../../outside", "/inside", "\\inside", "C:inside", "C:\\Windows", "\\\\server\\share",
+            "inside:stream", "inside::$DATA", "inside.", "inside ", "CON", "nul.txt", "a\u{1}b", "a*", "a?"] {
+            assert!(parse_relative(bad).is_err(), "{bad:?} should be rejected");
+        }
+        assert_eq!(parse_relative("inside/./deeper\\").unwrap(), ["inside", "deeper"]);
+        assert!(parse_root(r"\\server\share\project").is_err(), "UNC roots are unsupported");
+        assert!(parse_root(r"relative\project").is_err());
+    }
+
+    #[test]
+    fn lists_ordinary_folders_case_insensitively() {
+        let (_t, project, _outside) = fixture();
+        assert_eq!(names(&project, "").unwrap(), ["inside"]);
+        assert_eq!(names(&project, "INSIDE").unwrap(), ["visible.txt"]);
+        assert!(names(&project, "missing").is_err());
+        assert!(names(&project, "inside/visible.txt").is_err(), "files cannot be listed as folders");
+    }
+
+    #[test]
+    fn junctions_cannot_redirect_browsing() {
+        let (t, project, outside) = fixture();
+        assert!(junction(&project.join("link"), &outside), "mklink /J failed");
+        assert!(names(&project, "link").is_err());
+        assert!(!names(&project, "").unwrap().contains(&"link".to_string()), "reparse entries are hidden");
+        // A root that is itself a junction, and a root below a junctioned ancestor.
+        let linked_root = t.0.join("linked-root");
+        assert!(junction(&linked_root, &project));
+        assert!(names(&linked_root, "").is_err());
+        assert!(names(&linked_root.join("inside"), "").is_err());
+    }
+
+    #[test]
+    fn held_handles_block_replacement_until_enumeration_finishes() {
+        let (_t, project, _outside) = fixture();
+        let (drive, root) = parse_root(project.to_str().unwrap()).unwrap();
+        let dir = confined::open(drive, &root, &["inside".into()]).unwrap();
+        // Barrier point: the checked folder and its ancestors cannot be swapped now.
+        assert!(std::fs::rename(project.join("inside"), project.join("moved")).is_err());
+        assert!(std::fs::rename(&project, project.with_file_name("project-moved")).is_err());
+        // The folder itself cannot be removed (its files could be, which is not a redirection).
+        assert!(std::fs::remove_dir(project.join("inside")).is_err());
+        let listed: Vec<String> = confined::entries(&dir).unwrap().into_iter().map(|e| e.name).collect();
+        assert_eq!(listed, ["visible.txt"]);
+        drop(dir);
+        // Once released, the same rename succeeds, so the checks above were meaningful.
+        std::fs::rename(project.join("inside"), project.join("moved")).unwrap();
+    }
+
+    #[test]
+    fn concurrent_junction_swaps_never_expose_outside_entries() {
+        let (_t, project, outside) = fixture();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let swapper = {
+            let (project, outside, stop) = (project.clone(), outside.clone(), stop.clone());
+            std::thread::spawn(move || {
+                let (inside, parked) = (project.join("inside"), project.join("parked"));
+                let mut swaps = 0;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) && swaps < 40 {
+                    if std::fs::rename(&inside, &parked).is_ok() {
+                        if junction(&inside, &outside) {
+                            swaps += 1;
+                            // The lister may briefly hold the junction open; retry until it is gone.
+                            while std::fs::remove_dir(&inside).is_err() { std::thread::yield_now(); }
+                        }
+                        while std::fs::rename(&parked, &inside).is_err() { std::thread::yield_now(); }
+                    }
+                }
+                swaps
+            })
+        };
+        for _ in 0..400 {
+            if let Ok(listed) = names(&project, "inside") {
+                assert!(!listed.contains(&"secret-outside.txt".to_string()), "outside entry returned");
+            }
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        swapper.join().unwrap();
+    }
+
+    #[test]
+    fn very_large_directories_are_refused() {
+        let (_t, project, _outside) = fixture();
+        let big = project.join("big");
+        std::fs::create_dir(&big).unwrap();
+        for i in 0..=MAX_ENTRIES { std::fs::write(big.join(format!("f{i}")), b"").unwrap(); }
+        assert!(names(&project, "big").unwrap_err().contains("more than"));
     }
 
     #[test]
     fn listing_requires_an_active_linked_company() {
-        let temp = std::env::temp_dir().join(format!("workspace-list-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&temp).unwrap();
-        std::fs::write(temp.join("visible.txt"), b"fixture").unwrap();
+        let (_t, project, _outside) = fixture();
         let c = crate::db::memory();
-        c.execute_batch("INSERT INTO palace_worlds(id,name,description) VALUES('view-a','A',''),('view-b','B',''); INSERT INTO projects(id,name) VALUES('view-p','P'); INSERT INTO palace_world_projects(world_id,project_id) VALUES('view-a','view-p');").unwrap();
-        c.execute("INSERT INTO project_folders(project_id,path) VALUES(?1,?2)", params!["view-p", temp.to_str().unwrap()]).unwrap();
-        assert!(list(&c, "view-b", "view-p", "").is_err());
+        c.execute_batch("INSERT INTO palace_worlds(id,name,description) VALUES('view-a','A',''),('view-b','B',''); INSERT INTO projects(id,name) VALUES('view-p','P'),('view-q','Q'); INSERT INTO palace_world_projects(world_id,project_id) VALUES('view-a','view-p');").unwrap();
+        c.execute("INSERT INTO project_folders(project_id,path) VALUES(?1,?2)", params!["view-p", project.to_str().unwrap()]).unwrap();
+        assert!(list(&c, "view-b", "view-p", "").is_err(), "foreign company");
+        assert!(list(&c, "view-a", "view-q", "").is_err(), "unlinked project");
         assert!(list(&c, "view-a", "view-p", "../").is_err());
-        assert!(list(&c, "view-a", "view-p", "").unwrap().iter().any(|entry| entry.name == "visible.txt"));
-        c.execute("UPDATE palace_worlds SET archived=1 WHERE id='view-a'", []).unwrap();
-        assert!(list(&c, "view-a", "view-p", "").is_err());
-        std::fs::remove_file(temp.join("visible.txt")).unwrap();
-        std::fs::remove_dir(temp).unwrap();
+        let err = list(&c, "view-a", "view-p", "missing").unwrap_err();
+        assert!(!err.contains(project.to_str().unwrap()), "errors must not reveal paths");
+        assert!(list(&c, "view-a", "view-p", "").unwrap().iter().any(|e| e.name == "inside"));
+        c.execute("UPDATE palace_worlds SET archived=1,revision=revision+1 WHERE id='view-a'", []).unwrap();
+        assert!(list(&c, "view-a", "view-p", "").is_err(), "archived company");
     }
 }

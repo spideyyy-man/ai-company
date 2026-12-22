@@ -15,6 +15,9 @@ mod run_history;
 mod tasks;
 mod terminal_accounts;
 mod workforce;
+// Not yet exposed as a command; see docs/WORKSPACE_CONFINEMENT_ACCEPTANCE.md.
+#[allow(dead_code)]
+mod workspace_files;
 use rusqlite::Connection;
 use std::{path::PathBuf, sync::Mutex};
 use tauri::{Manager, State};
