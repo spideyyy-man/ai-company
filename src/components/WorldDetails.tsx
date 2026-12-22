@@ -7,6 +7,7 @@ import {Button,Field,useCompanyGuard} from "./CompanyControls";
 import {ProfileEditor} from "./ProfileEditor";
 import {OperatingInstructions} from "./OperatingInstructions";
 import {DatabaseRecovery} from "./DatabaseRecovery";
+import {ProjectFiles} from "./ProjectFiles";
 import {changedFields,latestCompany,normalizeProfile,rebaseDraft,type Draft} from "./companyProfile";
 import "./CompanySettings.css";
 
@@ -40,6 +41,7 @@ export function WorldDetails({world,onChange}:{
   const [newName,setNewName]=useState("");
   const [folderEdit,setFolderEdit]=useState<string|null>(null);
   const [folderDraft,setFolderDraft]=useState("");
+  const [browsing,setBrowsing]=useState<string|null>(null);
   const settings=useRef<HTMLHeadingElement>(null);
   const workspace=useRef<HTMLHeadingElement>(null);
   const alert=useRef<HTMLDivElement>(null);
@@ -226,13 +228,15 @@ export function WorldDetails({world,onChange}:{
             {data.assigned.length?<ul className="assigned-list">{data.assigned.map(p=>
               <li key={p.id}><span>{p.name}{p.folder&&<small>Folder: {p.folder}</small>}</span>
                 {!world.archived&&<Button variant="ghost" disabled={busy||!!draft} onClick={()=>{setFolderEdit(p.id);setFolderDraft(p.folder||"")}}> {p.folder?"Change folder":"Connect folder"}</Button>}
+                {!world.archived&&p.folder&&<Button variant="ghost" aria-expanded={browsing===p.id} onClick={()=>setBrowsing(browsing===p.id?null:p.id)}>{browsing===p.id?"Hide files":"Browse files"}</Button>}
                 {!world.archived&&<Button variant="ghost" disabled={busy||!!draft} pending={pending==="assign:"+p.id}
                   aria-label={"Unassign "+p.name} onClick={()=>assignment(p.id,false)}>Unassign</Button>}
                 {folderEdit===p.id&&<form onSubmit={event=>{event.preventDefault();void run("folder:"+p.id,async()=>{await invoke("palace_set_project_folder",{worldId:world.id,project:p.id,folder:folderDraft});setFolderEdit(null);setStatus("Project folder saved. All companies linked to this project see the same folder.");setReload(n=>n+1)})}}>
                   <label>Local project folder<input value={folderDraft} onChange={e=>setFolderDraft(e.target.value)} placeholder="D:\\Projects\\My project" disabled={busy}/></label>
                   <small>Enter an absolute existing folder path. Leave empty to disconnect it. This folder is shared by all companies linked to this project.</small>
                   <Button type="submit" disabled={busy} pending={pending==="folder:"+p.id}>Save folder</Button><Button type="button" disabled={busy} onClick={()=>setFolderEdit(null)}>Cancel</Button>
-                </form>}</li>)}
+                </form>}
+                {browsing===p.id&&p.folder&&!world.archived&&<ProjectFiles key={p.folder} worldId={world.id} projectId={p.id} projectName={p.name}/>}</li>)}
             </ul>:<p>No projects assigned.</p>}
             {!world.archived&&data.available.length>0&&<div className="project-fields">
               <Field label="Link an existing project">

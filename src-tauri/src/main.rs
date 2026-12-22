@@ -15,8 +15,6 @@ mod run_history;
 mod tasks;
 mod terminal_accounts;
 mod workforce;
-// Not yet exposed as a command; see docs/WORKSPACE_CONFINEMENT_ACCEPTANCE.md.
-#[allow(dead_code)]
 mod workspace_files;
 use rusqlite::Connection;
 use std::{path::PathBuf, sync::Mutex};
@@ -119,6 +117,12 @@ fn palace_set_project_folder(world_id: String, project: String, folder: String, 
     with(&db, |c| palace::set_project_folder(c, &world_id, &project, &folder))
 }
 
+/// Read-only listing of a project's folder, confined to that folder (see workspace_files.rs).
+#[tauri::command]
+fn palace_project_files(world_id: String, project: String, path: String, db: State<Db>) -> R<Vec<workspace_files::WorkspaceEntry>> {
+    with(&db, |c| workspace_files::list(c, &world_id, &project, &path))
+}
+
 async fn worker<T: Send + 'static>(
     path: PathBuf,
     f: impl FnOnce(&Connection) -> R<T> + Send + 'static,
@@ -192,6 +196,7 @@ fn main() {
             palace_world_projects,
             palace_assign_project,
             palace_set_project_folder,
+            palace_project_files,
             workforce::campus_snapshot,
             workforce::palace_roster,
             workforce::palace_create_department,

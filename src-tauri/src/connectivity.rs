@@ -638,6 +638,21 @@ pub async fn connectivity_generate(
 mod tests {
     use super::*;
 
+    #[test]
+    fn live_output_keeps_characters_split_across_reads() {
+        let bytes = "a€b".as_bytes(); // '€' is three bytes
+        let mut pending = Vec::new();
+        let mut text = String::new();
+        for chunk in [&bytes[..2], &bytes[2..3], &bytes[3..]] {
+            pending.extend_from_slice(chunk);
+            text.push_str(&drain_utf8(&mut pending));
+        }
+        assert_eq!(text, "a€b");
+        assert!(pending.is_empty());
+        let mut invalid = vec![b'x', 0xff, b'y'];
+        assert_eq!(drain_utf8(&mut invalid), "x\u{FFFD}y");
+    }
+
     #[cfg(windows)]
     #[test]
     fn prompts_beyond_the_command_line_limit_reach_the_agent_intact() {
@@ -880,6 +895,35 @@ pub fn connectivity_employee_accounts(
 #[derive(Default)]
 struct CapturedOutput { bytes: Vec<u8>, truncated: bool, read_failed: bool }
 
+/// Decodes the complete UTF-8 at the start of `pending` and keeps an incomplete trailing
+/// character for the next chunk, so a character split across reads is not garbled.
+fn drain_utf8(pending: &mut Vec<u8>) -> String {
+    let mut text = String::new();
+    loop {
+        match std::str::from_utf8(pending) {
+            Ok(valid) => {
+                text.push_str(valid);
+                pending.clear();
+                return text;
+            }
+            Err(error) => {
+                let valid = error.valid_up_to();
+                text.push_str(std::str::from_utf8(&pending[..valid]).unwrap_or_default());
+                match error.error_len() {
+                    None => {
+                        pending.drain(..valid);
+                        return text;
+                    }
+                    Some(invalid) => {
+                        text.push(char::REPLACEMENT_CHARACTER);
+                        pending.drain(..valid + invalid);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn read_capped<Rd: std::io::Read>(
     mut reader: Rd,
     cap: usize,
@@ -891,6 +935,7 @@ fn read_capped<Rd: std::io::Read>(
     let mut truncated = false;
     let mut read_failed = false;
     let mut chunk = [0u8; 8192];
+    let mut pending = Vec::new();
     let connection = crate::db::open(&database_path).ok();
     loop {
         match reader.read(&mut chunk) {
@@ -908,14 +953,15 @@ fn read_capped<Rd: std::io::Read>(
                 }
                 if accepted > 0 {
                     retained.extend_from_slice(&chunk[..accepted]);
-                    if let Some(conn) = connection.as_ref() {
-                        let text = String::from_utf8_lossy(&chunk[..accepted]);
+                    pending.extend_from_slice(&chunk[..accepted]);
+                    let text = drain_utf8(&mut pending);
+                    if let (Some(conn), false) = (connection.as_ref(), text.is_empty()) {
                         let sql = if column == "output" {
                             "UPDATE connectivity_executions SET output=output || ?1,output_bytes=output_bytes+length(CAST(?1 AS BLOB)) WHERE id=?2 AND status='running'"
                         } else {
                             "UPDATE connectivity_executions SET error=COALESCE(error,'') || ?1 WHERE id=?2 AND status='running'"
                         };
-                        let _ = conn.execute(sql, params![text.as_ref(), execution_id]);
+                        let _ = conn.execute(sql, params![text, execution_id]);
                     }
                 }
             }
@@ -1100,7 +1146,7 @@ pub async fn connectivity_run_cli(
         }
         let mut child = command
             .spawn()
-            .map_err(|_| "Could not start the selected coding agent.")?;
+            .map_err(|error| format!("Could not start the selected coding agent ({}).", error.kind()))?;
         let stdin = child.stdin.take().ok_or("Could not send the task to the agent.")?;
         // Written on its own thread so a large prompt cannot block while the agent produces output.
         std::thread::spawn(move || send_prompt(stdin, &task_prompt));

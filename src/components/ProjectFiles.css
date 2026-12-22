@@ -1,0 +1,13 @@
+.project-files {flex:1 1 100%;display:grid;gap:8px;padding:10px;background:var(--surface-2);border-radius:var(--radius)}
+.project-files ol {display:flex;flex-wrap:wrap;gap:4px;list-style:none;margin:0;padding:0}
+.project-files ol li + li::before {content:"/";margin-inline-end:4px;color:var(--border)}
+.project-files ul {list-style:none;margin:0;padding:0;max-height:18rem;overflow:auto}
+/* .company-settings .assigned-list li would otherwise style these rows as project rows */
+.company-settings .assigned-list .project-files li {display:block;border:0;padding:2px 0}
+.project-files button {display:inline-flex;align-items:center;gap:6px;background:none;border:0;padding:2px 4px;color:inherit;font:inherit;cursor:pointer;border-radius:4px;text-align:start;overflow-wrap:anywhere}
+.project-files button:hover {text-decoration:underline}
+.project-files button:focus-visible {outline:2px solid var(--focus);outline-offset:1px}
+.project-files [aria-current] {font-weight:600}
+.project-files span {display:inline-flex;align-items:center;gap:6px;padding:2px 4px;overflow-wrap:anywhere}
+.project-files [role=alert] {color:var(--danger);margin:0}
+.project-files-up {justify-self:start}

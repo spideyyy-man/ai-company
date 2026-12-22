@@ -58,6 +58,8 @@ fn parse_relative(relative: &str) -> Result<Vec<String>, String> {
 fn parse_root(root: &str) -> Result<(char, Vec<String>), String> {
     let unavailable = || String::from("Project folder is unavailable.");
     let root = root.replace('/', "\\");
+    // Saved folders use the verbatim form (\\?\C:\...); \\?\UNC\... stays rejected below.
+    let root = root.strip_prefix(r"\\?\").unwrap_or(&root);
     let bytes = root.as_bytes();
     if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes[2] != b'\\' {
         return Err("Only project folders on a local drive can be browsed.".into());
@@ -271,6 +273,8 @@ mod tests {
         }
         assert_eq!(parse_relative("inside/./deeper\\").unwrap(), ["inside", "deeper"]);
         assert!(parse_root(r"\\server\share\project").is_err(), "UNC roots are unsupported");
+        assert!(parse_root(r"\\?\UNC\server\share\project").is_err(), "verbatim UNC roots are unsupported");
+        assert_eq!(parse_root(r"\\?\d:\Work\Project").unwrap(), ('D', vec!["Work".to_string(), "Project".to_string()]));
         assert!(parse_root(r"relative\project").is_err());
     }
 
