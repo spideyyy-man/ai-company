@@ -12,6 +12,8 @@
 //!   never by pathname, so nothing can be redirected between the check and the listing.
 //! - Network (UNC) roots, roots inside redirected folders and unusual names are rejected
 //!   instead of falling back to pathname traversal.
+//! - The file viewer pins the parent folder chain the same way, then opens the file through
+//!   that pinned path with the same flags and checks, and reads only from its handle.
 //! This limits this browser operation only. It does not sandbox worker processes.
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -22,7 +24,17 @@ pub struct WorkspaceEntry {
     pub kind: &'static str,
 }
 
+#[derive(Serialize, Debug)]
+pub struct FileContent {
+    pub name: String,
+    pub text: String,
+    pub truncated: bool,
+    pub size: u64,
+}
+
 const MAX_ENTRIES: usize = 1000;
+const MAX_READ: usize = 256 * 1024;
+const BINARY_PROBE: usize = 8 * 1024;
 const MAX_DEPTH: usize = 64;
 
 fn valid_name(name: &str) -> bool {
@@ -76,6 +88,7 @@ fn parse_root(root: &str) -> Result<(char, Vec<String>), String> {
 #[cfg(windows)]
 mod confined {
     use super::{WorkspaceEntry, MAX_ENTRIES};
+    use std::io::Read;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
@@ -83,13 +96,14 @@ mod confined {
         GetFileInformationByHandleEx, GetFinalPathNameByHandleW, FILE_ATTRIBUTE_DIRECTORY,
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS,
         FILE_FLAG_OPEN_REPARSE_POINT, FILE_FULL_DIR_INFO, FILE_LIST_DIRECTORY, FILE_NAME_NORMALIZED,
-        FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, SYNCHRONIZE, VOLUME_NAME_DOS,
+        FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, SYNCHRONIZE, VOLUME_NAME_DOS,
     };
 
     /// The held chain of directory handles. Dropping it closes every handle.
     pub struct ConfinedDir {
         _ancestors: Vec<OwnedHandle>,
         target: OwnedHandle,
+        path: String,
     }
 
     fn open_dir(path: &str, list: bool) -> Option<OwnedHandle> {
@@ -107,13 +121,17 @@ mod confined {
     }
 
     fn is_plain_directory(handle: &OwnedHandle) -> bool {
+        attributes(handle).is_some_and(|a| a & FILE_ATTRIBUTE_DIRECTORY != 0 && a & FILE_ATTRIBUTE_REPARSE_POINT == 0)
+    }
+
+    fn attributes(handle: &OwnedHandle) -> Option<u32> {
         let mut info = FILE_ATTRIBUTE_TAG_INFO { FileAttributes: 0, ReparseTag: 0 };
         // SAFETY: the buffer is a correctly sized FILE_ATTRIBUTE_TAG_INFO.
         let ok = unsafe {
             GetFileInformationByHandleEx(handle.as_raw_handle(), FileAttributeTagInfo,
                 (&mut info as *mut FILE_ATTRIBUTE_TAG_INFO).cast(), std::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32)
         };
-        ok != 0 && info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 && info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0
+        (ok != 0).then_some(info.FileAttributes)
     }
 
     fn final_path(handle: &OwnedHandle) -> Option<String> {
@@ -153,7 +171,30 @@ mod confined {
             held.push(handle);
         }
         let target = held.pop().expect("at least the volume root is open");
-        Ok(ConfinedDir { _ancestors: held, target })
+        Ok(ConfinedDir { _ancestors: held, target, path: expected })
+    }
+
+    /// Reads up to `limit` bytes of the plain file `name` inside the pinned directory.
+    /// Returns the bytes read and the file's size.
+    pub fn read(dir: &ConfinedDir, name: &str, limit: u64) -> Result<(Vec<u8>, u64), String> {
+        let fail = || String::from("File is unavailable, linked or outside the project.");
+        let expected = format!("{}\\{name}", dir.path.trim_end_matches('\\'));
+        let wide: Vec<u16> = expected.encode_utf16().chain(Some(0)).collect();
+        // SAFETY: as in open_dir. FILE_SHARE_DELETE is omitted so the file cannot be swapped while read.
+        let handle = unsafe {
+            CreateFileW(wide.as_ptr(), FILE_READ_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null(), OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, std::ptr::null_mut())
+        };
+        if handle == INVALID_HANDLE_VALUE || handle.is_null() { return Err(fail()); }
+        // SAFETY: a valid handle that we exclusively own from here on.
+        let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+        if !attributes(&handle).is_some_and(|a| a & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) == 0) { return Err(fail()); }
+        if !final_path(&handle).is_some_and(|actual| same_path(&actual, &expected)) { return Err(fail()); }
+        let file = std::fs::File::from(handle);
+        let size = file.metadata().map_err(|_| "Unable to read the file.")?.len();
+        let mut bytes = Vec::new();
+        file.take(limit).read_to_end(&mut bytes).map_err(|_| "Unable to read the file.")?;
+        Ok((bytes, size))
     }
 
     /// Lists the pinned directory from its handle.
@@ -202,15 +243,25 @@ mod confined {
     }
 }
 
-pub fn list(conn: &Connection, world: &str, project: &str, relative: &str) -> Result<Vec<WorkspaceEntry>, String> {
+/// The approved root of a project the active company is linked to.
+fn project_root(conn: &Connection, world: &str, project: &str) -> Result<(char, Vec<String>), String> {
     let folder: Option<String> = conn.query_row(
         "SELECT f.path FROM project_folders f JOIN palace_world_projects l ON l.project_id=f.project_id JOIN palace_worlds w ON w.id=l.world_id WHERE l.world_id=?1 AND l.project_id=?2 AND w.archived=0",
         params![world, project], |row| row.get(0),
     ).optional().map_err(|_| "Project access could not be checked.")?;
-    let folder = folder.ok_or("Connect an active company and project folder first.")?;
-    let relative = parse_relative(relative)?;
-    let (drive, root) = parse_root(&folder)?;
-    list_confined(drive, &root, &relative)
+    parse_root(&folder.ok_or("Connect an active company and project folder first.")?)
+}
+
+pub fn list(conn: &Connection, world: &str, project: &str, relative: &str) -> Result<Vec<WorkspaceEntry>, String> {
+    let (drive, root) = project_root(conn, world, project)?;
+    list_confined(drive, &root, &parse_relative(relative)?)
+}
+
+pub fn read(conn: &Connection, world: &str, project: &str, relative: &str) -> Result<FileContent, String> {
+    let (drive, root) = project_root(conn, world, project)?;
+    let mut folders = parse_relative(relative)?;
+    let name = folders.pop().ok_or("Choose a file inside the project.")?;
+    read_confined(drive, &root, &folders, &name)
 }
 
 #[cfg(windows)]
@@ -222,8 +273,24 @@ fn list_confined(drive: char, root: &[String], relative: &[String]) -> Result<Ve
     Ok(entries)
 }
 
+#[cfg(windows)]
+fn read_confined(drive: char, root: &[String], folders: &[String], name: &str) -> Result<FileContent, String> {
+    let dir = confined::open(drive, root, folders)?;
+    let (mut bytes, size) = confined::read(&dir, name, MAX_READ as u64 + 1)?;
+    drop(dir); // the parent chain stays pinned until the read has finished
+    if bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) { return Err("This file is not text and cannot be shown.".into()); }
+    let truncated = bytes.len() > MAX_READ;
+    bytes.truncate(MAX_READ);
+    Ok(FileContent { name: name.to_owned(), text: String::from_utf8_lossy(&bytes).into_owned(), truncated, size })
+}
+
 #[cfg(not(windows))]
 fn list_confined(_: char, _: &[String], _: &[String]) -> Result<Vec<WorkspaceEntry>, String> {
+    Err("Project browsing is only supported on Windows.".into())
+}
+
+#[cfg(not(windows))]
+fn read_confined(_: char, _: &[String], _: &[String], _: &str) -> Result<FileContent, String> {
     Err("Project browsing is only supported on Windows.".into())
 }
 
@@ -263,6 +330,13 @@ mod tests {
         std::fs::create_dir(&outside).unwrap();
         std::fs::write(outside.join("secret-outside.txt"), b"secret").unwrap();
         (t, project, outside)
+    }
+
+    fn read_file(root: &Path, relative: &str) -> Result<FileContent, String> {
+        let (drive, parts) = parse_root(root.to_str().unwrap())?;
+        let mut folders = parse_relative(relative)?;
+        let name = folders.pop().ok_or("no file")?;
+        read_confined(drive, &parts, &folders, &name)
     }
 
     #[test]
@@ -371,5 +445,48 @@ mod tests {
         assert!(list(&c, "view-a", "view-p", "").unwrap().iter().any(|e| e.name == "inside"));
         c.execute("UPDATE palace_worlds SET archived=1,revision=revision+1 WHERE id='view-a'", []).unwrap();
         assert!(list(&c, "view-a", "view-p", "").is_err(), "archived company");
+    }
+
+    #[test]
+    fn reads_text_files_and_truncates_large_ones() {
+        let (_t, project, _outside) = fixture();
+        let f = read_file(&project, "INSIDE/visible.txt").unwrap();
+        assert_eq!((f.name.as_str(), f.text.as_str(), f.truncated, f.size), ("visible.txt", "fixture", false, 7));
+        std::fs::write(project.join("big.txt"), vec![b'a'; MAX_READ + 10]).unwrap();
+        let f = read_file(&project, "big.txt").unwrap();
+        assert!(f.truncated);
+        assert_eq!((f.text.len(), f.size), (MAX_READ, MAX_READ as u64 + 10));
+    }
+
+    #[test]
+    fn reading_refuses_binary_folders_streams_traversal_and_junctions() {
+        let (_t, project, outside) = fixture();
+        std::fs::write(project.join("image.png"), b"PNG\0data").unwrap();
+        assert_eq!(read_file(&project, "image.png").unwrap_err(), "This file is not text and cannot be shown.");
+        assert!(read_file(&project, "inside").is_err(), "folders are not files");
+        std::fs::write(project.join("a.txt"), b"plain").unwrap();
+        std::fs::write(project.join("a.txt:secret"), b"stream").unwrap();
+        for bad in ["", "a.txt:secret", "a.txt::$DATA", "../outside/secret-outside.txt", "inside/../../outside/secret-outside.txt",
+            "/a.txt", "C:a.txt", "C:\\Windows\\win.ini", "a.txt.", "missing.txt"] {
+            assert!(read_file(&project, bad).is_err(), "{bad:?} should be rejected");
+        }
+        assert!(junction(&project.join("link"), &outside), "mklink /J failed");
+        assert!(read_file(&project, "link/secret-outside.txt").is_err());
+    }
+
+    #[test]
+    fn reading_requires_an_active_linked_company() {
+        let (_t, project, outside) = fixture();
+        let c = crate::db::memory();
+        c.execute_batch("INSERT INTO palace_worlds(id,name,description) VALUES('read-a','A',''),('read-b','B',''); INSERT INTO projects(id,name) VALUES('read-p','P'); INSERT INTO palace_world_projects(world_id,project_id) VALUES('read-a','read-p');").unwrap();
+        c.execute("INSERT INTO project_folders(project_id,path) VALUES(?1,?2)", params!["read-p", project.to_str().unwrap()]).unwrap();
+        assert!(read(&c, "read-b", "read-p", "inside/visible.txt").is_err(), "foreign company");
+        assert_eq!(read(&c, "read-a", "read-p", "inside/visible.txt").unwrap().text, "fixture");
+        for bad in ["inside/missing.txt", "../outside/secret-outside.txt", "inside"] {
+            let err = read(&c, "read-a", "read-p", bad).unwrap_err();
+            assert!(!err.contains(project.to_str().unwrap()) && !err.contains(outside.to_str().unwrap()), "errors must not reveal paths");
+        }
+        c.execute("UPDATE palace_worlds SET archived=1,revision=revision+1 WHERE id='read-a'", []).unwrap();
+        assert!(read(&c, "read-a", "read-p", "inside/visible.txt").is_err(), "archived company");
     }
 }

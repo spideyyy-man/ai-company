@@ -123,6 +123,12 @@ fn palace_project_files(world_id: String, project: String, path: String, db: Sta
     with(&db, |c| workspace_files::list(c, &world_id, &project, &path))
 }
 
+/// Read-only view of one text file in a project's folder, confined the same way.
+#[tauri::command]
+fn palace_project_file(world_id: String, project: String, path: String, db: State<Db>) -> R<workspace_files::FileContent> {
+    with(&db, |c| workspace_files::read(c, &world_id, &project, &path))
+}
+
 async fn worker<T: Send + 'static>(
     path: PathBuf,
     f: impl FnOnce(&Connection) -> R<T> + Send + 'static,
@@ -197,6 +203,7 @@ fn main() {
             palace_assign_project,
             palace_set_project_folder,
             palace_project_files,
+            palace_project_file,
             workforce::campus_snapshot,
             workforce::palace_roster,
             workforce::palace_create_department,
