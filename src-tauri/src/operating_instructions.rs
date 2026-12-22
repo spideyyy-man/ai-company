@@ -7,7 +7,7 @@ use tauri::State;
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct Instructions { instructions:String, skill_text:String, revision:i64 }
 
-fn validate_scope(c:&Connection,w:&str,d:&str)->Result<(),String>{
+pub(crate) fn validate_scope(c:&Connection,w:&str,d:&str)->Result<(),String>{
  let ok:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM palace_worlds WHERE id=?1 AND archived=0) AND (?2='' OR EXISTS(SELECT 1 FROM palace_departments WHERE world_id=?1 AND id=?2 AND archived=0))",params![w,d],|r|r.get(0)).map_err(|_|"Unable to check scope.")?;
  if ok {Ok(())} else {Err("Company or department is unavailable.".into())}
 }

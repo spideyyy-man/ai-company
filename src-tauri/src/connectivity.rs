@@ -710,7 +710,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
     }
 
     #[cfg(windows)]
@@ -1017,7 +1017,7 @@ pub async fn connectivity_run_cli(
         return Err("Working directory must be a folder.".into());
     }
     let execution_id = uuid::Uuid::new_v4().to_string();
-    let (runtime, profile, employee_context) = {
+    let (runtime, profile, employee_context, skills) = {
         let guard = db.0.lock().map_err(|_| "Database unavailable.")?;
         let conn = guard.unchecked_transaction().map_err(|_|"Could not verify execution context.")?;
         let (runtime, profile, status): (String, String, String) = conn
@@ -1032,7 +1032,7 @@ pub async fn connectivity_run_cli(
         if status != "connected" {
             return Err("Sign in to this isolated account before running work.".into());
         }
-        let context = if let Some(employee) = employee_id.as_ref() {
+        let (context, skills) = if let Some(employee) = employee_id.as_ref() {
             let allowed: bool = conn
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM employee_account_grants g
@@ -1058,12 +1058,13 @@ pub async fn connectivity_run_cli(
                     );
                 }
             }
-            build_employee_context(&conn, &world_id, employee, work_id.as_deref(), work_revision)?
+            (build_employee_context(&conn, &world_id, employee, work_id.as_deref(), work_revision)?,
+             crate::device_skills::chosen_for_employee(&conn, &world_id, employee)?)
         } else {
             if work_id.is_some() {
                 return Err("Work execution requires an assigned employee.".into());
             }
-            String::new()
+            (String::new(), Vec::new())
         };
         conn.execute(
             "INSERT INTO connectivity_executions(id,world_id,account_id,employee_id,work_id,runtime,working_directory,permission_mode,status)
@@ -1079,7 +1080,7 @@ pub async fn connectivity_run_cli(
             if n != 1 { return Err("Assignment is no longer available.".into()); }
         }
         conn.commit().map_err(|_|"Could not reserve execution.")?;
-        (runtime, profile, context)
+        (runtime, profile, context, skills)
     };
     let run_id = execution_id.clone();
     let record_account = account_id.clone();
@@ -1092,6 +1093,11 @@ pub async fn connectivity_run_cli(
     let database_path = db.1.clone();
     let execution_world = world_id.clone();
     let worker = tauri::async_runtime::spawn_blocking(move || -> R<CliExecution> {
+        // Chosen library skills, copied outside the project folder and removed when this run ends.
+        let staged = if runtime == "claude_code" {
+            let dir = database_path.parent().unwrap_or(Path::new(".")).join("skill-stage").join(&run_id);
+            crate::device_skills::stage(&skills, dir)?
+        } else { None };
         let (provider, args, env_name) = match runtime.as_str() {
             "claude_code" => {
                 // The prompt goes through stdin: Windows caps a command line at 32,767 characters.
@@ -1106,6 +1112,10 @@ pub async fn connectivity_run_cli(
                 } else {
                     "acceptEdits".into()
                 });
+                if let Some(dir) = staged.as_ref() {
+                    args.push("--add-dir".into());
+                    args.push(dir.0.to_string_lossy().into_owned());
+                }
                 ("claude", args, "CLAUDE_CONFIG_DIR")
             }
             "codex" => {
@@ -1585,7 +1595,7 @@ mod connectivity_backend_tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         let accepts_cancelled: bool = conn.execute(
             "INSERT INTO connectivity_executions(id,world_id,account_id,runtime,working_directory,permission_mode,status) VALUES('cancelled-test','w','a','codex','C:/workspace','read_only','cancelled')", [],
         ).is_ok();

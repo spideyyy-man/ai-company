@@ -100,7 +100,7 @@ fn downgrade_refuses_open_work_and_reopening_restores_closed_contracts() {
             migrated
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            14
+            15
         );
     }
     std::fs::remove_file(path).unwrap();

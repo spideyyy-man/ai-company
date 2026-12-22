@@ -7,7 +7,7 @@ fn verified_source(path: &Path) -> Result<Connection, String> {
         .map_err(|_| "Cannot open the selected backup.".to_string())?;
     let app: i64 = c.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(|_| "Cannot identify the backup.")?;
     let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|_| "Cannot read the backup version.")?;
-    if app != 1095320399 || !(1..=14).contains(&version) { return Err("This is not a supported AI Company backup.".into()); }
+    if app != 1095320399 || !(1..=15).contains(&version) { return Err("This is not a supported AI Company backup.".into()); }
     let check: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(|_| "Cannot verify backup integrity.")?;
     if check != "ok" { return Err("Backup integrity check failed.".into()); }
     Ok(c)
@@ -98,6 +98,8 @@ mod tests {
         conn.execute_batch("PRAGMA user_version=14;").unwrap();
         assert!(verified_source(&src).is_ok());
         conn.execute_batch("PRAGMA user_version=15;").unwrap();
+        assert!(verified_source(&src).is_ok());
+        conn.execute_batch("PRAGMA user_version=16;").unwrap();
         assert!(verified_source(&src).is_err());
         conn.execute_batch("PRAGMA application_id=0; PRAGMA user_version=12;").unwrap();
         assert!(verified_source(&src).is_err());

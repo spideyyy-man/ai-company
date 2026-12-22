@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ipc } from "../connectIpc";
 import { errorMessage } from "../api";
 import { importSkills, skillLimit } from "./skillImport";
+import { LibrarySkills } from "./LibrarySkills";
 
 type Value = { instructions: string; skillText: string; revision: number };
 type Scope = { worldId: string; departmentId?: string; archived?: boolean };
@@ -92,5 +93,6 @@ function Editor({ worldId, departmentId = "", archived = false }: Scope) {
       <p>{value.skillText.length} / 16,000 characters</p>
       <button type="submit" disabled={busy || archived}>Save instructions</button>
     </form>}
+    {!archived && <LibrarySkills worldId={worldId} departmentId={departmentId} />}
   </details>;
 }

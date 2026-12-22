@@ -3,6 +3,7 @@ mod backup_snapshot;
 mod company;
 mod connectivity;
 mod db;
+mod device_skills;
 mod palace;
 mod palace_local;
 mod director;
@@ -225,6 +226,9 @@ fn main() {
             palace_work::project_plan::delegate_project_plan,
             operating_instructions::get_instructions,
             operating_instructions::save_instructions,
+            device_skills::device_skill_library,
+            device_skills::department_device_skills,
+            device_skills::set_department_device_skills,
             palace_local::palace_local_draft,
             palace_policy::palace_policy,
             palace_policy::palace_save_policy,
