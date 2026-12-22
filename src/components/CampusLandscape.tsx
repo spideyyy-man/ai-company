@@ -6,13 +6,36 @@ import { CampusAssets, useCampusKit } from "./CampusAssets";
 import {CampusSurface} from "./CampusSurface";
 import {Box} from "./OfficePrimitives";
 import {campusProps,type DepartmentPlan} from "../scene/officeLayout";
-import {Mesh} from "three";
+import {Group,Mesh,Object3D} from "three";
 import {useThree} from "@react-three/fiber";
 import {ShorelineKit,bankX} from "./ShorelineKit";
 const shoreNames=["ShorelineGranite"];
+// "Rock Moss Set 01" (Poly Haven, CC0), simplified in Blender; see docs/campus/ASSET_SOURCES.md.
+const rockNames=["Rock1","Rock2","Rock3","Rock4","Rock5","Rock6"];
+function ShoreRocks({kit,stones}:{kit:Group;stones:Point[]}){
+ const meshes=useMemo(()=>rockNames.map((name,k)=>{
+   const source=kit.getObjectByName(name) as Mesh;
+   const geometry=source.geometry.clone();geometry.computeBoundingBox();
+   const box=geometry.boundingBox!,size=Math.max(box.max.x-box.min.x,box.max.z-box.min.z);
+   // Centre each rock on its base so a stone's radius maps to its footprint.
+   geometry.translate(-(box.min.x+box.max.x)/2,-box.min.y,-(box.min.z+box.max.z)/2);
+   const mine=stones.filter((_,i)=>i%rockNames.length===k);
+   // Cool the mossy brown scan towards the grey granite of the terrace clusters.
+   (source.material as MeshStandardMaterial).color.setRGB(.74,.86,1.02);
+   const mesh=new InstancedMesh(geometry,source.material,mine.length),pose=new Object3D();
+   mine.forEach(([x,z,r],i)=>{
+     pose.position.set(x,-.16,z);pose.rotation.set(0,(x*7.1+z*3.7)%6.28,0);pose.scale.setScalar(2.1*r/size);
+     pose.updateMatrix();mesh.setMatrixAt(i,pose.matrix);
+   });
+   mesh.castShadow=mesh.receiveShadow=true;mesh.computeBoundingSphere();
+   return mesh;
+ }),[kit,stones]);
+ useEffect(()=>()=>meshes.forEach(mesh=>{mesh.geometry.dispose();mesh.dispose()}),[meshes]);
+ return <>{meshes.map((mesh,i)=><primitive key={i} object={mesh}/>)}</>;
+}
 type Point=[number,number,number];
-function terrain(end:number, rooms:DepartmentPlan[], useAuthoredRidges:boolean,stoneKit:boolean){
- const positions:number[]=[],colors:number[]=[];
+function terrain(end:number, rooms:DepartmentPlan[], useAuthoredRidges:boolean,stoneKit:boolean,scanRocks:boolean){
+ const positions:number[]=[],colors:number[]=[],stones:Point[]=[];
  let seed=4912;
  function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
  function triangle(a:Point,b:Point,c:Point,tint:string,light=1){
@@ -114,14 +137,17 @@ function terrain(end:number, rooms:DepartmentPlan[], useAuthoredRidges:boolean,s
   const distance=Math.max(0,-.89-z,z-9.6);
   const r=(.20+random()*.62)*(stoneKit ? .48+.52*Math.min(1,distance/2.5) : 1);
   const mark=positions.length;
-  crown(bank-.2+random()*.65,-.12,z,r,r*(.54+random()*.31),random()<.5?"#afa995":"#8f9280",false,true);
+  const x=bank-.2+random()*.65,h=r*(.54+random()*.31);
+  crown(x,-.12,z,r,h,random()<.5?"#afa995":"#8f9280",false,true);
   if(stoneKit&&distance===0)positions.length=colors.length=mark;
+  // Photo-scanned rocks replace the faceted stones; the same seeded positions keep the shoreline layout.
+  else if(scanRocks){positions.length=colors.length=mark;stones.push([x,z,r])}
   if(random()<.33)for(let i=0;i<8;i++){
    const rx=bank-.48+random()*.48,rz=z+random()*.45,h=.2+random()*.52;
    triangle([rx-.03,-.06,rz],[rx+.08,h,rz+.06],[rx+.04,-.06,rz],"#808a58");
   }
  }
- const geometry=new BufferGeometry();geometry.setAttribute("position",new Float32BufferAttribute(positions,3));geometry.setAttribute("color",new Float32BufferAttribute(colors,3));geometry.computeVertexNormals();return geometry
+ const geometry=new BufferGeometry();geometry.setAttribute("position",new Float32BufferAttribute(positions,3));geometry.setAttribute("color",new Float32BufferAttribute(colors,3));geometry.computeVertexNormals();geometry.userData.stones=stones;return geometry
 }
 function Roof({room}:{room:DepartmentPlan}){
  const tint=/testing|qa/i.test(room.name)?"#82504a":/backend/i.test(room.name)?"#376065":/research/i.test(room.name)?"#a67946":"#587562";
@@ -158,11 +184,13 @@ export function CampusLandscape({rooms,end}:{rooms:DepartmentPlan[];end:number})
  const shore=useCampusKit("shoreline",shoreNames)?.getObjectByName(shoreNames[0]);
  const gl=useThree(state=>state.gl);
  useEffect(()=>{gl.domElement.dataset.shoreline=String(shore instanceof Mesh)},[gl,shore]);
- const land=useMemo(()=>terrain(end,rooms,Boolean(kit),shore instanceof Mesh),[end,rooms,kit,shore]);useEffect(()=>()=>land.dispose(),[land]);
+ const rocks=useCampusKit("shore-rocks",rockNames);
+ const land=useMemo(()=>terrain(end,rooms,Boolean(kit),shore instanceof Mesh,Boolean(rocks)),[end,rooms,kit,shore,rocks]);useEffect(()=>()=>land.dispose(),[land]);
  const landMaterial=useMemo(()=>photoMaterial("grass",{vertexColors:true,side:DoubleSide,roughness:1}),[]);useEffect(()=>()=>landMaterial.dispose(),[landMaterial]);
  const length=12-end;
  return <>
  {shore instanceof Mesh&&<ShorelineKit source={shore} end={end}/>}
+ {rocks&&<ShoreRocks kit={rocks} stones={land.userData.stones as Point[]}/>}
  {kit?<CampusAssets kit={kit} end={end}/>:campusProps(end).map(prop=><Box key={prop.x+","+prop.z} p={[prop.x,prop.kind==="Bench"?.24:.49,prop.z]} s={[prop.halfX*2,prop.kind==="Bench"?.48:.98,prop.halfZ*2]} c="#776a53"/>)}
  <mesh geometry={land} material={landMaterial}/>
  <CampusSurface kind={0} x={0} y={-.08} z={(12+end)/2} w={160} h={200+length} color="#91a47d"/>

@@ -30,3 +30,12 @@ From Poly Haven, CC0, the 1K diffuse maps converted to WebP (quality 84), otherw
 - `public/palace/photo-deck.webp`: "Wood Floor Deck" (https://polyhaven.com/a/wood_floor_deck), boardwalk, platform and lakeside terrace.
 
 `src/components/photoDetail.ts` maps them by world position and multiplies each surface colour by the photo relative to its average, mostly as brightness, so surfaces keep their palette. Until a photo loads, surfaces show their plain colour.
+
+## Photo-scanned tree and rocks
+
+From Poly Haven, CC0, the 1K glTF versions, reduced in Blender 5.3 (leaf and twig cards thinned to about 5% and 8% and enlarged to keep the crown full, trunk and rocks decimated, textures 512 px WebP):
+
+- `public/palace/island-tree.glb`: "Island Tree 02" (https://polyhaven.com/a/island_tree_02), 64k triangles. Used at every near broadleaf tree site.
+- `public/palace/shore-rocks.glb`: "Rock Moss Set 01" (https://polyhaven.com/a/rock_moss_set_01), six rocks of 700 triangles. Used along the lake shore at the old stone positions.
+
+If either file fails to load, the earlier Blender kit trees and faceted stones remain.
