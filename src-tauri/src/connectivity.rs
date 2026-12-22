@@ -638,6 +638,24 @@ pub async fn connectivity_generate(
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn prompts_beyond_the_command_line_limit_reach_the_agent_intact() {
+        // 100,000 characters is the accepted maximum and three times the Windows command-line cap.
+        let prompt = "task ".repeat(20_000);
+        let mut child = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", "[Console]::In.ReadToEnd().Length"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let writer = std::thread::spawn(move || send_prompt(stdin, &prompt));
+        let output = child.wait_with_output().unwrap();
+        writer.join().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "100000");
+    }
+
     #[test]
     fn capped_output_only_reports_actual_discarded_bytes() {
         let path = std::env::temp_dir().join(format!("run-cap-{}.sqlite", uuid::Uuid::new_v4()));
@@ -755,6 +773,12 @@ impl Drop for RegisteredExecution<'_> {
             executions.remove(self.0);
         }
     }
+}
+
+/// Writes the task to the agent and closes stdin so the agent knows the prompt is complete.
+/// A write error means the agent exited early; its exit status and stderr report why.
+fn send_prompt(mut stdin: impl std::io::Write, prompt: &str) {
+    let _ = stdin.write_all(prompt.as_bytes());
 }
 
 #[cfg(windows)]
@@ -1024,9 +1048,9 @@ pub async fn connectivity_run_cli(
     let worker = tauri::async_runtime::spawn_blocking(move || -> R<CliExecution> {
         let (provider, args, env_name) = match runtime.as_str() {
             "claude_code" => {
+                // The prompt goes through stdin: Windows caps a command line at 32,767 characters.
                 let mut args = vec![
                     "-p".to_string(),
-                    task_prompt,
                     "--output-format".into(),
                     "text".into(),
                     "--permission-mode".into(),
@@ -1052,7 +1076,8 @@ pub async fn connectivity_run_cli(
                     },
                     "--cd".into(),
                     cwd.to_string_lossy().into_owned(),
-                    task_prompt,
+                    // "-" makes codex read the prompt from stdin.
+                    "-".into(),
                 ];
                 ("codex", args, "CODEX_HOME")
             }
@@ -1065,7 +1090,7 @@ pub async fn connectivity_run_cli(
             .args(args)
             .env(env_name, &profile)
             .current_dir(&cwd)
-            .stdin(std::process::Stdio::null())
+            .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
         #[cfg(windows)]
@@ -1076,6 +1101,9 @@ pub async fn connectivity_run_cli(
         let mut child = command
             .spawn()
             .map_err(|_| "Could not start the selected coding agent.")?;
+        let stdin = child.stdin.take().ok_or("Could not send the task to the agent.")?;
+        // Written on its own thread so a large prompt cannot block while the agent produces output.
+        std::thread::spawn(move || send_prompt(stdin, &task_prompt));
         let process_id = child.id() as i64;
         if let Ok(conn) = crate::db::open(&database_path) {
             let _ = conn.execute(
