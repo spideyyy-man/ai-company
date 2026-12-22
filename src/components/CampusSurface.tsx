@@ -1,4 +1,5 @@
 import {daylightShader,useCloudField} from "./CampusDaylight";
+import {photoShader,photoUniforms} from "./photoDetail";
 import { useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Color, MeshStandardMaterial, Vector2 } from "three";
@@ -86,24 +87,21 @@ function Ground({ kind,x,y,z,w,h,color }: SurfaceProps) {
     const ground = new MeshStandardMaterial({color, roughness: kind === 2 ? .89 : 1});
     ground.customProgramCacheKey = () => "campus-ground-" + kind;
     ground.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, photoUniforms(kind === 2 ? "paving" : "grass"));
       shader.vertexShader = "varying vec2 yardPoint;\n" + shader.vertexShader.replace(
         "#include <begin_vertex>",
         "#include <begin_vertex>\nyardPoint = (modelMatrix * vec4(position,1.)).xz;",
       );
+      // Photographed paving or grass for close detail; broad variation stays procedural.
       const pattern = kind === 2 ? String.raw`
-        vec2 tiles = p * vec2(1.67, 1.14);
-        tiles.x += mod(floor(tiles.y),2.0)*.5;
-        vec2 edge = min(fract(tiles),1.0-fract(tiles));
-        float joint = smoothstep(.012,.045,min(edge.x,edge.y));
-        float slab = .89 + .20*hash(floor(tiles)) + .044*noise(p*24.0);
-        diffuseColor.rgb *= mix(.58,slab,joint);
+        diffuseColor.rgb *= photoDetail(p);
       ` : String.raw`
-        float distanceMix = 1.0-smoothstep(8.0,28.0,length(cameraPosition.xz-p));
-        float soil = noise(p*.13)*.30 + noise(p*.52)*.16 + noise(p*11.0)*.13*distanceMix;
-        diffuseColor.rgb *= .64 + soil;
+        float soil = noise(p*.13)*.30 + noise(p*.52)*.16;
+        diffuseColor.rgb *= .70 + soil;
         diffuseColor.rgb *= mix(vec3(.94,1.05,.90),vec3(1.12,1.03,.93),noise(p*.27));
+        diffuseColor.rgb *= photoDetail(p);
       `;
-      shader.fragmentShader = "varying vec2 yardPoint;\n" + noiseSource + shader.fragmentShader.replace(
+      shader.fragmentShader = "varying vec2 yardPoint;\n" + noiseSource + photoShader + shader.fragmentShader.replace(
         "#include <color_fragment>",
         "#include <color_fragment>\nvec2 p = yardPoint;\n" + pattern,
       );

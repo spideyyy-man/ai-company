@@ -1,5 +1,7 @@
 import {useMemo,useEffect} from "react";
-import {BoxGeometry,BufferGeometry,Float32BufferAttribute,Color,DoubleSide,InstancedMesh,Matrix4,MeshStandardMaterial,CanvasTexture,RepeatWrapping,SRGBColorSpace} from "three";
+import {BoxGeometry,BufferGeometry,Float32BufferAttribute,Color,DoubleSide,InstancedMesh,Matrix4,MeshStandardMaterial} from "three";
+import {photoMaterial} from "./photoDetail";
+import {PhotoSlab} from "./PhotoSlab";
 import { CampusAssets, useCampusKit } from "./CampusAssets";
 import {CampusSurface} from "./CampusSurface";
 import {Box} from "./OfficePrimitives";
@@ -133,38 +135,10 @@ function Roof({room}:{room:DepartmentPlan}){
  <Box p={[-room.side*6.12,-.025,0]} s={[5.6,.08,2.2]} c="#c6b299"/>
  </group>
 }
-// Original procedural oak finish. Grain runs lengthwise along the board and the
-// texture is shared by the instanced planks, including the subtle bump response.
-function bridgeTimber(){
- const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=256;
- const context=canvas.getContext("2d")!;
- const pixels=context.createImageData(canvas.width,canvas.height);
- let seed=9187;
- for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++){
-  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-  const n=seed/4294967296;
-  const u=x/canvas.width,v=y/canvas.height;
-  const grain=v*120+1.1*Math.sin(u*6.283)+.38*Math.sin(u*18.85+v*12.566);
-  const fine=Math.sin(grain*6.283)*1.2+Math.sin(grain*17.2)*.7;
-  const weather=2*Math.sin(u*12.566+v*6.283)+1.5*Math.cos(u*31.416-v*12.566);
-  const value=fine+weather+(n-.5)*4;
-  const offset=(y*canvas.width+x)*4;
-  pixels.data[offset]=Math.max(0,Math.min(255,244+value));
-  pixels.data[offset+1]=Math.max(0,Math.min(255,235+value));
-  pixels.data[offset+2]=Math.max(0,Math.min(255,220+value));
-  pixels.data[offset+3]=255;
- }
- context.putImageData(pixels,0,0);
- const texture=new CanvasTexture(canvas);texture.colorSpace=SRGBColorSpace;
- texture.wrapS=texture.wrapT=RepeatWrapping;texture.anisotropy=4;
- return texture;
-}
-
 function BridgeBoards(){
  const deck=useMemo(()=>{
    const geometry=new BoxGeometry(6.93,.042,.328);
-   const texture=bridgeTimber();
-   const material=new MeshStandardMaterial({color:"#ffffff",map:texture,bumpMap:texture,bumpScale:.002,roughness:.88});
+   const material=photoMaterial("deck",{color:"#ffffff",roughness:.82});
    const mesh=new InstancedMesh(geometry,material,60);
    const transform=new Matrix4();
    for(let index=0;index<mesh.count;index++){
@@ -185,20 +159,21 @@ export function CampusLandscape({rooms,end}:{rooms:DepartmentPlan[];end:number})
  const gl=useThree(state=>state.gl);
  useEffect(()=>{gl.domElement.dataset.shoreline=String(shore instanceof Mesh)},[gl,shore]);
  const land=useMemo(()=>terrain(end,rooms,Boolean(kit),shore instanceof Mesh),[end,rooms,kit,shore]);useEffect(()=>()=>land.dispose(),[land]);
+ const landMaterial=useMemo(()=>photoMaterial("grass",{vertexColors:true,side:DoubleSide,roughness:1}),[]);useEffect(()=>()=>landMaterial.dispose(),[landMaterial]);
  const length=12-end;
  return <>
  {shore instanceof Mesh&&<ShorelineKit source={shore} end={end}/>}
  {kit?<CampusAssets kit={kit} end={end}/>:campusProps(end).map(prop=><Box key={prop.x+","+prop.z} p={[prop.x,prop.kind==="Bench"?.24:.49,prop.z]} s={[prop.halfX*2,prop.kind==="Bench"?.48:.98,prop.halfZ*2]} c="#776a53"/>)}
- <mesh geometry={land}><meshStandardMaterial vertexColors side={DoubleSide} roughness={1}/></mesh>
+ <mesh geometry={land} material={landMaterial}/>
  <CampusSurface kind={0} x={0} y={-.08} z={(12+end)/2} w={160} h={200+length} color="#91a47d"/>
  <CampusSurface kind={1} x={34} y={-.025} z={(end+11)/2} w={29} h={42-end} color="#548e89"/>
  <CampusSurface kind={2} x={0} y={.02} z={(12+end)/2} w={5} h={length} color="#d4c1a3"/>
- <group position={[0,2.37,22]} rotation-x={-Math.atan(.24)}><Box p={[0,0,0]} s={[7,.13,20.57]} c="#a88b70"/>
+ <group position={[0,2.37,22]} rotation-x={-Math.atan(.24)}><PhotoSlab kind="deck" p={[0,0,0]} s={[7,.13,20.57]} c="#a88b70"/>
  <BridgeBoards/>
  {[-1,1].map(k=><group key={k}><Box p={[k*3.56,.83,0]} s={[.11,.11,20.57]} c="#79644d"/>{Array.from({length:9},(_,i)=><Box key={i} p={[k*3.56,.4,i*2.5-10]} s={[.12,.85,.12]} c="#716653"/>)}</group>)}</group>
- <Box p={[0,4.74,34]} s={[9,.13,4.3]} c="#a88b70"/>
- {[-1,1].map(k=><Box key={k} p={[k*18,-.025,(end+4)/2]} s={[2.2,.07,5-end]} c="#b8ab91"/>)}
- {[4,end+3].map(z=><Box key={z} p={[0,-.015,z]} s={[37,.065,2.15]} c="#b8ab91"/>)}
+ <PhotoSlab kind="deck" p={[0,4.74,34]} s={[9,.13,4.3]} c="#a88b70"/>
+ {[-1,1].map(k=><PhotoSlab kind="paving" key={k} p={[k*18,-.025,(end+4)/2]} s={[2.2,.07,5-end]} c="#b8ab91"/>)}
+ {[4,end+3].map(z=><PhotoSlab kind="paving" key={z} p={[0,-.015,z]} s={[37,.065,2.15]} c="#b8ab91"/>)}
  {rooms.map(r=><Roof room={r} key={r.id}/>)}
  <group position={[0,0,end-3.7]}>
    <mesh position-y={.19} receiveShadow><cylinderGeometry args={[4.65,4.8,.38,36]}/><meshStandardMaterial color="#8f8c80" roughness={.88}/></mesh>

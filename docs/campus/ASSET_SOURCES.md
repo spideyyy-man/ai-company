@@ -20,3 +20,13 @@ Runtime captures in this folder document particular builds. Files named eng13-* 
 ## Photographed sky
 
 `public/palace/sky-kloofendal-48d-2k.hdr` is "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal (photography) and Jarod Guest (sky edits), from Poly Haven (https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky), CC0. It is the 2K HDR, unmodified. The campus shows it as the sky only, rotated so its sun (47.8 degrees up) matches the scene light. The painted sky in CampusDaylight.tsx remains the fallback.
+
+## Photographed surfaces
+
+From Poly Haven, CC0, the 1K diffuse maps converted to WebP (quality 84), otherwise unmodified:
+
+- `public/palace/photo-grass.webp`: "Leafy Grass" (https://polyhaven.com/a/leafy_grass), lawns and hills.
+- `public/palace/photo-paving.webp`: "Rectangular Paving" (https://polyhaven.com/a/rectangular_paving), paths.
+- `public/palace/photo-deck.webp`: "Wood Floor Deck" (https://polyhaven.com/a/wood_floor_deck), boardwalk, platform and lakeside terrace.
+
+`src/components/photoDetail.ts` maps them by world position and multiplies each surface colour by the photo relative to its average, mostly as brightness, so surfaces keep their palette. Until a photo loads, surfaces show their plain colour.

@@ -1,4 +1,5 @@
 import {CampusSky} from "./CampusDaylight";
+import {PhotoSlab} from "./PhotoSlab";
 import {Box,Print} from "./OfficePrimitives";
 function Cypress({x,z,h}:{x:number;z:number;h:number}){
  return <group position={[x,0,z]}><mesh position-y={h*.22}><cylinderGeometry args={[.13,.22,h*.45,8]}/><meshStandardMaterial color="#735d47"/></mesh>
@@ -14,7 +15,7 @@ export function CampusGardens({end,onLake}:{end:number;onLake:()=>void}){
  </group>)}
 
  <group position={[18.8,0,4]} onClick={e=>{e.stopPropagation();onLake()}}>
- <Box p={[0,.01,0]} s={[3.7,.16,4]} c="#a28869"/>
+ <PhotoSlab kind="deck" p={[0,.01,0]} s={[3.7,.16,4]} c="#a28869"/>
  <Box p={[1.72,.78,0]} s={[.09,.08,4]} c="#7d654e"/>{[-1.83,0,1.83].map(z=><Box key={z} p={[1.72,.41,z]} s={[.08,.76,.08]} c="#7d654e"/>)}
  <Print lines={["Lakeside terrace"]} w={1.8} h={.34} y={1.1} z={1.57}/>
  </group>

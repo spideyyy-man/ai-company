@@ -42,7 +42,7 @@ try{
  await page.route("**/*",async route=>{
   const {origin,pathname:name}=new URL(route.request().url());
   if(origin!=="http://localhost:18083")return route.abort();
-  if(name!=="/"&&!["/favicon.ico","/palace/campus-arrival.webp","/palace/heather-carpet.webp","/palace/campus-kit.glb","/palace/headquarters.glb","/palace/sky-kloofendal-48d-2k.hdr",...kits.map(k=>"/palace/"+k+".glb")].includes(name)&&!/^\/assets\/[\w.-]+$/.test(name))return route.abort();
+  if(name!=="/"&&!["/favicon.ico","/palace/campus-arrival.webp","/palace/heather-carpet.webp","/palace/campus-kit.glb","/palace/headquarters.glb","/palace/sky-kloofendal-48d-2k.hdr","/palace/photo-grass.webp","/palace/photo-paving.webp","/palace/photo-deck.webp",...kits.map(k=>"/palace/"+k+".glb")].includes(name)&&!/^\/assets\/[\w.-]+$/.test(name))return route.abort();
   await route.fulfill({path:path.resolve(distRoot,name==="/"?"index.html":name.slice(1))});
  });
  await page.addInitScript(engineering=>{
