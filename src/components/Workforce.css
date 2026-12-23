@@ -34,3 +34,6 @@
 
 .campus-map-position{position:absolute;z-index:1;width:13px;height:13px;border:2px solid #fff5d6;border-radius:50%;background:#123d31;box-shadow:0 1px 5px #162d21aa;pointer-events:none;transform:translate(-50%,-50%) rotate(var(--walking-heading,0rad))}
 .campus-map-position::before{content:"";position:absolute;left:50%;bottom:calc(100% + 2px);transform:translateX(-50%);border-inline:5px solid transparent;border-bottom:9px solid #fff5d6}
+.give-work,.quick-hire fieldset{display:grid;gap:10px}
+.give-work-panel{border:2px solid var(--accent,#cfac73);border-radius:10px;padding:14px}
+.quick-hire{margin-bottom:14px}.quick-hire-start{display:flex;gap:8px;align-items:center}

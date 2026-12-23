@@ -174,7 +174,7 @@ export function WorldDetails({world,onChange}:{
     </header>
     <div hidden={settingsOpen} className="workspace-body">
     <Workforce key={world.id} worldId={world.id} archived={world.archived} accent={world.accent}
-      projectCount={data?.assigned.length} projects={data?.assigned??[]}/>
+      projectCount={data?.assigned.length} projects={data?.assigned??[]} onProjectsChanged={()=>setReload(n=>n+1)}/>
     </div>
     <section hidden={!settingsOpen} className="company-settings" aria-labelledby="company-settings-title">
       <div className="settings-title">

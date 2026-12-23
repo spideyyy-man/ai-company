@@ -11,6 +11,8 @@ import "./Workforce.css";
 import "./PeopleDirectory.css";
 import "./Connectivity.css";
 import {HiringGuide} from "./HiringGuide";
+import {GiveWork} from "./GiveWork";
+import {QuickHire} from "./QuickHire";
 import {roleCoverage} from "../hiringGuide";
 import { EmployeeSkills } from "./EmployeeSkills";
 import {Connections} from "./Connections";
@@ -30,7 +32,7 @@ function EmployeeInitials({person}:{person:Employee}){
 }
 type Section="AI connections"|"People"|"Departments"|"Work"|"Runs"|"3D world";
 export function values(e:FormEvent<HTMLFormElement>) {e.preventDefault(); return Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>}
-export default function Workforce({worldId,archived,projects,projectCount}:{projectCount?:number;worldId:string;archived:boolean;accent:string;projects:{id:string;name:string}[]}) {
+export default function Workforce({worldId,archived,projects,projectCount,onProjectsChanged}:{onProjectsChanged?:()=>void;projectCount?:number;worldId:string;archived:boolean;accent:string;projects:{id:string;name:string}[]}) {
   const [section,sectionTo]=useState<Section>("3D world");
   const execution=useSyncExternalStore(executionSessions.subscribe,()=>executionSessions.get(worldId));
   const [roster,setRoster]=useState<Roster|null>(null),[board,setBoard]=useState<Work[]>([]);
@@ -65,13 +67,18 @@ export default function Workforce({worldId,archived,projects,projectCount}:{proj
     if(employee) invoke<History[]>("palace_employee_history",{worldId,id:employee.id}).then(rows=>{if(live)setHistory(rows)}).catch(e=>{if(live)fail(errorMessage(e))});
     return ()=>{live=false}
   },[worldId,employee?.id,employee?.revision]);
-  async function act(cmd:string,args:Record<string,unknown>,message:string,onSaved?:()=>void){
+  function act(cmd:string,args:Record<string,unknown>,message:string,onSaved?:()=>void){
+    return run(()=>invoke(cmd,{worldId,...args}),message,onSaved,cmd==="palace_local_draft"?"Generating the draft…":"");
+  }
+  async function run(task:()=>Promise<unknown>,message:string,onSaved?:()=>void,progress=""){
     if(pending.current || archived)return;
-    pending.current=true;setBusy(true);fail("");setNotice(cmd==="palace_local_draft"?"Generating the draft…":"");
-    try{await invoke(cmd,{worldId,...args});onSaved?.();setNotice(message);refresh(n=>n+1)}
+    pending.current=true;setBusy(true);fail("");setNotice(progress);
+    try{await task();onSaved?.();setNotice(message);refresh(n=>n+1)}
     catch(e){setNotice("");fail(errorMessage(e));refresh(n=>n+1)}
     finally{pending.current=false;setBusy(false)}
   }
+  const giveWork=(to?:string)=><GiveWork key={to} worldId={worldId} departments={activeDepts} {...{projects,employees,board,busy,run,to}} onProject={onProjectsChanged}/>;
+  const quickHire=(departmentId?:string)=><QuickHire key={departmentId} worldId={worldId} departments={activeDepts} {...{employees,busy,run,departmentId}}/>;
   function select(id:string|null, viaHall=false){markHall(viaHall);choose(id);editing(false);changeState("");fail("");setNotice("")}
   const anchor=useRef<HTMLDivElement>(null);
   const navigation=useWorkNavigation(route=>{
@@ -124,7 +131,7 @@ export default function Workforce({worldId,archived,projects,projectCount}:{proj
       {...{worldId,employees,board}} workId={runs?.workId} employeeId={runs?.employeeId} runId={runs?.runId}
       onWork={runLinks.work} onEmployee={runLinks.employee} onClearFilter={()=>navigate("Runs")}/>}
     {!roster&&!error&&<p role="status">Opening organisation…</p>}
-    {roster&&section==="3D world"&&<><div className="pw-bar"><label>View department<select aria-label="View department" value={origin?.id??""} onChange={e=>setHallDept(e.target.value)}><option value="">Whole company</option>{activeDepts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div><Suspense fallback={<p>Loading hall…</p>}><Hall projectCount={projectCount} renderDepartmentDesk={departmentId=><WorkDesk worldId={worldId} departmentId={departmentId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} desk={<WorkDesk worldId={worldId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} employees={employees} departments={activeDepts} dept={origin?.id??""} board={board} onDept={setHallDept} onSelect={id=>{select(id,true);sectionTo("People")}}/></Suspense></>}
+    {roster&&section==="3D world"&&<><div className="pw-bar"><label>View department<select aria-label="View department" value={origin?.id??""} onChange={e=>setHallDept(e.target.value)}><option value="">Whole company</option>{activeDepts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div><Suspense fallback={<p>Loading hall…</p>}><Hall projectCount={projectCount} archived={archived} giveWork={giveWork} quickHire={quickHire} renderDepartmentDesk={departmentId=><WorkDesk worldId={worldId} departmentId={departmentId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} desk={<WorkDesk worldId={worldId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} employees={employees} departments={activeDepts} dept={origin?.id??""} board={board} onDept={setHallDept} onSelect={id=>{select(id,true);sectionTo("People")}}/></Suspense></>}
     {section==="AI connections"&&<Connections worldId={worldId}/>}
     {roster&&section==="Departments"&&<>
       <div className="people-title"><h4>Departments</h4><span>{activeDepts.length} active</span></div>
@@ -141,6 +148,7 @@ export default function Workforce({worldId,archived,projects,projectCount}:{proj
       <CompanyAreas {...{worldId,projects,departments,employees,archived}} onSaved={()=>refresh(n=>n+1)}/>
     </>}
     {roster&&section==="People"&&<>
+      {!edit&&!employee&&!archived&&quickHire()}
       {!edit&&!employee&&<section className="people-list"><div className="people-title"><h4>Employee directory</h4><span role="status">{countLabel(visiblePeople.length,"employee")}</span></div>
         <div className="pw-bar"><label>Find an employee<input type="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Name, role or department"/></label>
         {!archived&&<button className="primary-btn" disabled={busy} onClick={activeDepts.length?newHire:()=>sectionTo("Departments")}>{activeDepts.length?"Hire employee":"Create a department"}</button>}</div>

@@ -40,3 +40,11 @@ From Poly Haven, CC0, the 1K glTF versions, reduced in Blender 5.3 (leaf and twi
 
 If either file fails to load, the earlier Blender kit trees and faceted stones remain.
 - `public/palace/forest-broadleaf.webp` and `public/palace/forest-fir.webp`: cut-out pictures rendered in Blender (EEVEE, orthographic, transparent) from the full "Island Tree 02" scan and from "Fir Sapling" (https://polyhaven.com/a/fir_sapling), CC0. The distant forest and the kit pine sites draw them as two crossed cards per tree; the faceted trees remain if they fail to load.
+
+## Realistic people
+
+Nine avatars from the Microsoft Rocketbox library (https://github.com/microsoft/Microsoft-Rocketbox, MIT licence): Female_Adult_02, Male_Adult_02, Female_Adult_05, Male_Adult_08, Female_Adult_09, Male_Adult_12, Business_Female_03, Business_Male_06 (employees 0–7) and Business_Female_02 (the director, 8). Only the non-facial FBX and the body, head and hair colour maps were used.
+
+`tools/build_people.py` runs in Blender 5.3 (`blender -b --factory-startup -P tools/build_people.py -- <avatar folder> <out.glb> <index>`). It aims the limbs into a standing pose and a seated typing pose, bakes each to a static mesh, halves the polygons (about 4,500 each), scales the textures to 512 px and exports `public/palace/people/avatar-<index>.glb` with WebP textures.
+
+`PeopleKit.tsx` loads only the avatars in use. Employees are seated at their stations. The director stands beside the director's desk in the lobby. Walking reviewers keep the procedural figure because the baked avatars have no skeleton.

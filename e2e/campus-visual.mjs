@@ -19,7 +19,8 @@ async function measureWalk(canvas){
  console.log("24 frame callback intervals (not GPU render time)",JSON.stringify(sample));
 }
 const output=fs.mkdtempSync(path.join(os.tmpdir(),"campus-visual-"));
-const engineering=process.argv.includes("--engineering");
+const people=process.argv.includes("--people");
+const engineering=process.argv.includes("--engineering")||people;
 const distRoot=path.resolve(process.env.CAMPUS_VISUAL_DIST || "dist");
 const kits=["shoreline","canopy","station"].filter(k=>fs.existsSync(path.join(distRoot,"palace",k+".glb")));
 async function checkKits(canvas) {
@@ -42,7 +43,7 @@ try{
  await page.route("**/*",async route=>{
   const {origin,pathname:name}=new URL(route.request().url());
   if(origin!=="http://localhost:18083")return route.abort();
-  if(name!=="/"&&!["/favicon.ico","/palace/campus-arrival.webp","/palace/heather-carpet.webp","/palace/campus-kit.glb","/palace/headquarters.glb","/palace/sky-kloofendal-48d-2k.hdr","/palace/photo-grass.webp","/palace/photo-paving.webp","/palace/photo-deck.webp","/palace/island-tree.glb","/palace/shore-rocks.glb","/palace/forest-broadleaf.webp","/palace/forest-fir.webp",...kits.map(k=>"/palace/"+k+".glb")].includes(name)&&!/^\/assets\/[\w.-]+$/.test(name))return route.abort();
+  if(name!=="/"&&!["/favicon.ico","/palace/campus-arrival.webp","/palace/heather-carpet.webp","/palace/campus-kit.glb","/palace/headquarters.glb","/palace/sky-kloofendal-48d-2k.hdr","/palace/photo-grass.webp","/palace/photo-paving.webp","/palace/photo-deck.webp","/palace/island-tree.glb","/palace/shore-rocks.glb","/palace/forest-broadleaf.webp","/palace/forest-fir.webp",...kits.map(k=>"/palace/"+k+".glb")].includes(name)&&!/^\/assets\/[\w.-]+$/.test(name)&&!/^\/palace\/people\/avatar-\d\.glb$/.test(name))return route.abort();
   await route.fulfill({path:path.resolve(distRoot,name==="/"?"index.html":name.slice(1))});
  });
  await page.addInitScript(engineering=>{
@@ -127,6 +128,19 @@ try{
    await page.getByLabel("Camera",{exact:true}).selectOption("overview");
    await page.waitForFunction(()=>document.querySelector(".pal-viewport canvas").dataset.cameraMode==="overview");
    await snap("overview");
+   if(people){
+     const settle=()=>page.waitForFunction(()=>document.querySelector(".pal-viewport canvas").dataset.travelling==="false");
+     await page.getByLabel("Camera",{exact:true}).selectOption("walk");
+     await page.getByRole("button",{name:"Talk to the director",exact:true}).click();
+     await settle();await page.waitForTimeout(4000);
+     await snap("director");
+     const give=page.getByRole("region",{name:"Give work"});
+     await give.screenshot({path:path.join(output,"give-work.png")});
+     assert.ok(await give.getByRole("option",{name:/Mira Shah · head of Backend Engineering/}).count(),"department head offered");
+     await page.getByRole("button",{name:/^Enter Backend Engineering/}).click();
+     await settle();await page.waitForTimeout(4000);
+     await snap("department");
+   }
    assert.deepEqual(pageErrors,[]);
    console.log("PASS: sky rotation, tilt and lake, no console errors");
  }else{

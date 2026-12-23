@@ -1,3 +1,4 @@
+import {Avatar,directorAvatar} from "./PeopleKit";
 import {useEffect, useState} from "react";
 import {useFrame, useThree} from "@react-three/fiber";
 import {CanvasTexture, Group, Mesh, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace} from "three";
@@ -113,6 +114,11 @@ export function Headquarters({name,accent,floors,onDirector,onDirectory,onLoad}:
    <Print lines={["↑   Department gallery"]} w={5.56} h={.49} y={3.32} z={3.41}/>
    <group onClick={e=>{e.stopPropagation();onDirector();}}>
      <Print lines={["Director’s desk",name,"Open work desk  ↗"]} x={-4.9} y={1.85} z={5.333} w={3.34} h={1.46}/>
+   </group>
+   <group position={[-2.85,0,5.75]} rotation-y={-.7} onClick={e=>{e.stopPropagation();onDirector();}}>
+     <Avatar index={directorAvatar} pose="standing"/>
+     <mesh rotation-x={-Math.PI/2} position-y={.012}><ringGeometry args={[.42,.5,48]}/><meshBasicMaterial color={accent} toneMapped={false}/></mesh>
+     <Print lines={["Director","Talk or give work  ↗"]} y={2.08} z={0} w={1.25} h={.34} bg="#254342"/>
    </group>
    <group onClick={e=>{e.stopPropagation();onDirectory();}}>
      <Print lines={[floors.length>1?"Directory   /   Lift":"Directory   /   Ground floor",...(directory.length?directory:["No departments yet"])]} x={4.9} y={1.85} z={5.333} w={3.34} h={1.46}/>

@@ -28,7 +28,7 @@ export function DirectorBrief({worldId,employees,departments,projects,board,appl
 
 
 type Exchange={id:number;model:string;message:string;reply:string};
-function Conversation({worldId,project,department,edit,plan}:{plan?:(project:string,brief:string)=>void;worldId:string;project:string;department:string;edit:(value:string)=>void}){
+export function Conversation({worldId,project,department,edit,plan,speaker="Director"}:{speaker?:string;plan?:(project:string,brief:string)=>void;worldId:string;project:string;department:string;edit:(value:string)=>void}){
  const [history,setHistory]=useState<Exchange[]>([]),[models,setModels]=useState<string[]>([]),[model,select]=useState("");
  const [draft,write]=useState(""),[error,report]=useState(""),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
  useEffect(()=>{
@@ -56,15 +56,15 @@ function Conversation({worldId,project,department,edit,plan}:{plan?:(project:str
   <h4>Discuss the plan</h4>
   <p>Ollama receives your message, recent conversation, company and department instructions, and project name and status on this device. Replies are saved locally until unlinking. No files are read or work started.</p>
   <div role="log" style={{maxHeight:"22rem",overflowY:"auto",overflowWrap:"anywhere"}}>
-   {history.map(turn=><article key={turn.id}><strong>You</strong><p>{turn.message}</p><strong>Director · {turn.model}</strong>
+   {history.map(turn=><article key={turn.id}><strong>You</strong><p>{turn.message}</p><strong>{speaker} · {turn.model}</strong>
     <p style={{whiteSpace:"pre-wrap"}}>{turn.reply}</p>
     <button type="button" onClick={()=>edit(turn.reply.slice(0,1500))}>{turn.reply.length>1500?"Edit first 1,500 characters":"Edit as instruction"}</button>
    {plan&&<button type="button" onClick={()=>plan(project,turn.reply)}>Use in project plan</button>}
    </article>)}
   </div>
   {models.length>0&&<label>On-device model<select disabled={busy} value={model} onChange={e=>select(e.target.value)}><option value="">Select a model</option>{models.map(n=><option key={n}>{n}</option>)}</select></label>}
-  <label>Message to director<textarea disabled={busy} maxLength={1500} value={draft} onChange={e=>write(e.target.value)}/></label>
-  <button type="button" disabled={busy||!ready||Boolean(models.length&&(!model||!draft.trim()))} onClick={run}>{busy?"Waiting for Ollama…":models.length?"Send to local director":"Find local models"}</button>
+  <label>Message to {speaker==="Director"?"director":speaker}<textarea disabled={busy} maxLength={1500} value={draft} onChange={e=>write(e.target.value)}/></label>
+  <button type="button" disabled={busy||!ready||Boolean(models.length&&(!model||!draft.trim()))} onClick={run}>{busy?"Waiting for Ollama…":models.length?"Send to "+(speaker==="Director"?"local director":speaker):"Find local models"}</button>
   {error&&<p role="alert">{error}</p>}
  </section>
 }
