@@ -1,10 +1,15 @@
+import {MeshStandardMaterial} from "three";
+import {photoMaterial} from "./photoDetail";
 import {CampusSky} from "./CampusDaylight";
 import {PhotoSlab} from "./PhotoSlab";
 import {Box,Print} from "./OfficePrimitives";
+// Italian cypress: a narrow column of overlapping foliage lobes, with photo grain for needles.
+const cypressFoliage=photoMaterial("grass",{color:"#2c4531",roughness:.95});
+const cypressBark=new MeshStandardMaterial({color:"#5b4636",roughness:1});
+const lobes=[[0,.34,.15,.26],[.02,.46,.15,.26],[-.02,.58,.13,.24],[.01,.70,.10,.20],[0,.82,.065,.14]] as const;
 function Cypress({x,z,h}:{x:number;z:number;h:number}){
- return <group position={[x,0,z]}><mesh position-y={h*.22}><cylinderGeometry args={[.13,.22,h*.45,8]}/><meshStandardMaterial color="#735d47"/></mesh>
- <mesh castShadow position-y={h*.57} scale={[h*.19,h*.47,h*.17]}><icosahedronGeometry args={[1,1]}/><meshStandardMaterial color="#406951" flatShading/></mesh>
- <mesh castShadow position={[.11,h*.77,0]} scale={[h*.11,h*.32,h*.12]}><icosahedronGeometry args={[1,1]}/><meshStandardMaterial color="#63825a" flatShading/></mesh></group>
+ return <group position={[x,0,z]}><mesh position-y={h*.12} material={cypressBark}><cylinderGeometry args={[.09,.16,h*.24,8]}/></mesh>
+ {lobes.map(([dx,y,r,len],i)=><mesh key={i} castShadow receiveShadow material={cypressFoliage} position={[dx*h,y*h,(i%2?.03:-.03)*h]} rotation-y={i*1.3} scale={[r*h,len*h,r*h*.92]}><sphereGeometry args={[1,14,10]}/></mesh>)}</group>
 }
 export function CampusGardens({end,onLake}:{end:number;onLake:()=>void}){
  return <><CampusSky/>
