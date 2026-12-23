@@ -6,9 +6,11 @@ const lower=(s:string)=>s.toLocaleLowerCase();
 export const openLoad=(id:string,board:Pick<Work,"state"|"owner"|"contributor">[])=>
   board.filter(w=>["ready","review","held"].includes(w.state)&&(w.owner===id||w.contributor===id)).length;
 
-// The head is whoever's title says so; otherwise the first active member speaks for the team.
-export function departmentHead<P extends Person>(people:P[],departmentId:string){
+// The chosen head wins; else whoever's title says so; otherwise the first active member speaks for the team.
+export function departmentHead<P extends Pick<Person,"id"|"role"|"departmentId"|"status">>(people:P[],departmentId:string,heads:[string,string][]=[]){
   const team=people.filter(p=>p.departmentId===departmentId&&p.status!=="retired");
+  const chosen=heads.find(([d])=>d===departmentId)?.[1];
+  if(chosen&&team.some(p=>p.id===chosen))return team.find(p=>p.id===chosen);
   const active=team.filter(p=>p.status==="active");
   return active.find(p=>/\b(head|lead|manager|director|chief)\b/i.test(p.role))??active[0]??team[0];
 }

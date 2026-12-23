@@ -8,6 +8,8 @@ test("the head is the titled lead, else the first active member",()=>{
   expect(departmentHead(team,"fe")?.id).toBe("b");
   expect(departmentHead(team,"be")?.id).toBe("c");
   expect(departmentHead(team,"none")).toBeUndefined();
+  expect(departmentHead(team,"fe",[["fe","a"]])?.id).toBe("a");
+  expect(departmentHead(team,"fe",[["fe","c"]])?.id).toBe("b");
 });
 
 test("assignees are active, free, mentioned first, then least loaded",()=>{

@@ -192,7 +192,7 @@ fn delegate_stages(
     contract: Contract,
     stages: &[StageSpec],
 ) -> R<()> {
-    uuid::Uuid::parse_str(id).map_err(|_| "Invalid work request ID.")?;
+    uuid::Uuid::parse_str(id).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Invalid work request ID.")?;
     let tx = c.unchecked_transaction().map_err(db_error)?;
     insert_work(&tx, w, id, contract, stages)?;
     tx.commit().map_err(db_error)
@@ -205,7 +205,7 @@ fn insert_work(tx: &rusqlite::Transaction<'_>, w: &str, id: &str, contract: Cont
     } else {
         serde_json::to_string(&(&contract, stages))
     }
-    .map_err(|_| "Invalid contract.")?;
+    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Invalid contract.")?;
     if let Some(existing) = tx
         .query_row(
             "SELECT original_request FROM palace_work WHERE world_id=?1 AND id=?2",

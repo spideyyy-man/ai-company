@@ -2,6 +2,7 @@ import {invoke} from '@tauri-apps/api/core';
 import {useEffect,useState} from "react";
 import type {Employee} from "./Workforce";
 import type {Work} from "./WorkDesk";
+import {pickAssignee} from "./assignWork";
 export function DirectorBrief({worldId,employees,departments,projects,board,apply,departmentId,plan}:{plan?:(project:string,brief:string)=>void;worldId:string;employees:Employee[];departments:{id:string;name:string}[];projects:{id:string;name:string}[];board:Work[];departmentId?:string;apply:(title:string,criteria:string,owner:string,project:string)=>void}){
  const [text,write]=useState(""),[team,setTeam]=useState(""),[chosenProject,setProject]=useState(""),[message,report]=useState("");
  function prepare(){
@@ -9,17 +10,13 @@ export function DirectorBrief({worldId,employees,departments,projects,board,appl
   const mentioned=departments.filter(d=>words.includes(d.name.toLocaleLowerCase()));
   if(!departmentId&&!team&&mentioned.length>1){report("Multiple departments match. Select the responsible department.");return}
   const department=departmentId||team||(mentioned.length===1?mentioned[0].id:"");
-  const candidates=employees.filter(e=>e.status==="active"&&(!department||e.departmentId===department)).map(e=>{
-   const occupied=board.filter(w=>["ready","review","held"].includes(w.state)&&(w.owner===e.id||w.contributor===e.id)).length;
-   const score=Number(words.includes(e.name.toLocaleLowerCase()))*10+Number(words.includes(e.role.toLocaleLowerCase()))*5;
-   return {e,occupied,score};
-  }).filter(c=>c.occupied<c.e.capacity).sort((a,b)=>b.score-a.score||a.occupied-b.occupied||a.e.name.localeCompare(b.e.name));
-  if(!instruction||!candidates.length){report(instruction?"No active employee has a free slot in this team.":"Enter an instruction first.");return}
+  const owner=pickAssignee(instruction,employees,board,department||undefined);
+  if(!instruction||!owner){report(instruction?"No active employee has a free slot in this team.":"Enter an instruction first.");return}
   const matches=projects.filter(p=>words.includes(p.name.toLocaleLowerCase()));
   const project=chosenProject?projects.find(p=>p.id===chosenProject):matches.length===1?matches[0]:projects.length===1?projects[0]:undefined;
   if(!project){report(matches.length>1?"Multiple project names match. Select the project.":"Select a project or mention its name in your instruction.");return}
-  apply(instruction.split(/[\n.!?]/)[0].trim().slice(0,200)||"Project brief",instruction,candidates[0].e.id,project.id);
-  report("Prepared for "+candidates[0].e.name+" on "+project.name+". Review the fields and delegate when ready.");
+  apply(instruction.split(/[\n.!?]/)[0].trim().slice(0,200)||"Project brief",instruction,owner.id,project.id);
+  report("Prepared for "+owner.name+" on "+project.name+". Review the fields and delegate when ready.");
  }
  return <details><summary>Give the director an instruction</summary><p>Prepare an editable assignment using local matching. This does not start an agent.</p><label>Instruction<textarea maxLength={1500} value={text} onChange={e=>write(e.target.value)} placeholder="Update the frontend of First launch."/></label><label>Project<select value={chosenProject} onChange={e=>setProject(e.target.value)}><option value="">Match project name in instruction</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>{!departmentId&&<label>Responsible department<select value={team} onChange={e=>setTeam(e.target.value)}><option value="">Suggest from instruction and availability</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}<button type="button" onClick={prepare}>Prepare project brief</button>{message&&<p role="status">{message}</p>}  {chosenProject?<Conversation key={JSON.stringify([chosenProject,departmentId||team])} worldId={worldId} project={chosenProject} department={departmentId||team} plan={plan} edit={value=>{write(value);report("Review the instruction, then prepare the project brief.")}}/>:<p>Select a project to discuss it with a local model.</p>}
  </details>

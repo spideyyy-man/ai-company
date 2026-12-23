@@ -52,4 +52,14 @@ await visit(async page => {
   assert.equal(after.length, 2);
   assert.equal(new Set(after.map(w => w.project)).size, 1, "the created project is reused, not duplicated");
   console.log("PASS: work goes to a department head and to a named employee, with one created project");
+
+  // An explicit head replaces the title guess everywhere.
+  await page.getByRole("button", {name:"People", exact:true}).click();
+  await page.getByRole("button", {name:/^Ben/}).click();
+  await page.getByRole("button", {name:"Make head of Finance"}).click();
+  await page.getByText("Ben is now head of Finance.").waitFor();
+  await page.getByText("Head of Finance", {exact:true}).waitFor();
+  const roster = await ipc(page, "palace_roster", {worldId});
+  assert.equal(roster.heads.length, 1);
+  console.log("PASS: an employee can be made department head");
 });

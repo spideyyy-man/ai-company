@@ -4,11 +4,11 @@ use std::{fs, path::Path, time::Duration};
 
 fn verified_source(path: &Path) -> Result<Connection, String> {
     let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|_| "Cannot open the selected backup.".to_string())?;
-    let app: i64 = c.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(|_| "Cannot identify the backup.")?;
-    let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|_| "Cannot read the backup version.")?;
-    if app != 1095320399 || !(1..=15).contains(&version) { return Err("This is not a supported AI Company backup.".into()); }
-    let check: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(|_| "Cannot verify backup integrity.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Cannot open the selected backup.".to_string())?;
+    let app: i64 = c.query_row("PRAGMA application_id", [], |r| r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Cannot identify the backup.")?;
+    let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Cannot read the backup version.")?;
+    if app != 1095320399 || !(1..=16).contains(&version) { return Err("This is not a supported AI Company backup.".into()); }
+    let check: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Cannot verify backup integrity.")?;
     if check != "ok" { return Err("Backup integrity check failed.".into()); }
     Ok(c)
 }
@@ -17,7 +17,7 @@ fn verified_source(path: &Path) -> Result<Connection, String> {
 pub(crate) fn database_backup(destination: String, db: tauri::State<'_, crate::Db>) -> Result<(), String> {
     let path = Path::new(destination.trim());
     if !path.is_absolute() { return Err("Enter an absolute destination file path.".into()); }
-    let conn = db.0.lock().map_err(|_| "Database unavailable.".to_string())?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.".to_string())?;
     snapshot(&conn, path)
 }
 
@@ -100,6 +100,8 @@ mod tests {
         conn.execute_batch("PRAGMA user_version=15;").unwrap();
         assert!(verified_source(&src).is_ok());
         conn.execute_batch("PRAGMA user_version=16;").unwrap();
+        assert!(verified_source(&src).is_ok());
+        conn.execute_batch("PRAGMA user_version=17;").unwrap();
         assert!(verified_source(&src).is_err());
         conn.execute_batch("PRAGMA application_id=0; PRAGMA user_version=12;").unwrap();
         assert!(verified_source(&src).is_err());

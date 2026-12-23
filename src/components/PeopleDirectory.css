@@ -119,3 +119,4 @@
   .people-load span span { position: static; clip-path: none }
   .pal-workforce .people-edit fieldset.pw-form { grid-template-columns: minmax(0,1fr) }
 }
+.people-state[data-status=head]::before { background: #cfac73 }

@@ -57,8 +57,8 @@ fn list_in(root: &Path) -> Vec<DeviceSkill> {
 
 fn get(c: &Connection, w: &str, d: &str) -> Result<Vec<String>, String> {
     crate::operating_instructions::validate_scope(c, w, d)?;
-    let mut s = c.prepare("SELECT skill FROM department_device_skills WHERE world_id=?1 AND department_id=?2 ORDER BY skill").map_err(|_| "Skills unavailable.")?;
-    let rows = s.query_map(params![w, d], |r| r.get(0)).and_then(|r| r.collect()).map_err(|_| "Skills unavailable.".into());
+    let mut s = c.prepare("SELECT skill FROM department_device_skills WHERE world_id=?1 AND department_id=?2 ORDER BY skill").inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Skills unavailable.")?;
+    let rows = s.query_map(params![w, d], |r| r.get(0)).and_then(|r| r.collect()).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Skills unavailable.".into());
     rows
 }
 
@@ -68,19 +68,19 @@ fn set_in(c: &Connection, w: &str, d: &str, skills: &[String], root: &Path) -> R
     for name in skills {
         if !valid(name) || !root.join(name).join("SKILL.md").is_file() { return Err("A chosen skill is not in your skill library.".into()); }
     }
-    let tx = c.unchecked_transaction().map_err(|_| "Could not save skills.")?;
-    tx.execute("DELETE FROM department_device_skills WHERE world_id=?1 AND department_id=?2", params![w, d]).map_err(|_| "Could not save skills.")?;
+    let tx = c.unchecked_transaction().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save skills.")?;
+    tx.execute("DELETE FROM department_device_skills WHERE world_id=?1 AND department_id=?2", params![w, d]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save skills.")?;
     for name in skills {
-        tx.execute("INSERT OR IGNORE INTO department_device_skills(world_id,department_id,skill) VALUES(?1,?2,?3)", params![w, d, name]).map_err(|_| "Could not save skills.")?;
+        tx.execute("INSERT OR IGNORE INTO department_device_skills(world_id,department_id,skill) VALUES(?1,?2,?3)", params![w, d, name]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save skills.")?;
     }
-    tx.commit().map_err(|_| "Could not save skills.".into())
+    tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save skills.".into())
 }
 
 /// Company-wide and department skills for an active employee.
 pub(crate) fn chosen_for_employee(c: &Connection, w: &str, employee: &str) -> Result<Vec<String>, String> {
     let mut s = c.prepare("SELECT DISTINCT s.skill FROM department_device_skills s JOIN palace_employees e ON e.world_id=s.world_id
-        WHERE s.world_id=?1 AND e.id=?2 AND s.department_id IN ('',e.department_id) ORDER BY s.skill").map_err(|_| "Skills unavailable.")?;
-    let rows = s.query_map(params![w, employee], |r| r.get(0)).and_then(|r| r.collect()).map_err(|_| "Skills unavailable.".into());
+        WHERE s.world_id=?1 AND e.id=?2 AND s.department_id IN ('',e.department_id) ORDER BY s.skill").inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Skills unavailable.")?;
+    let rows = s.query_map(params![w, employee], |r| r.get(0)).and_then(|r| r.collect()).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Skills unavailable.".into());
     rows
 }
 
@@ -109,18 +109,18 @@ fn stage_from(root: &Path, skills: &[String], into: PathBuf) -> Result<Staged, S
 }
 
 fn copy(from: &Path, to: &Path, budget: &mut (usize, u64)) -> Result<(), &'static str> {
-    fs::create_dir_all(to).map_err(|_| "a folder could not be created.")?;
-    for entry in fs::read_dir(from).map_err(|_| "it could not be read.")?.flatten() {
-        let kind = entry.file_type().map_err(|_| "it could not be read.")?;
+    fs::create_dir_all(to).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "a folder could not be created.")?;
+    for entry in fs::read_dir(from).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "it could not be read.")?.flatten() {
+        let kind = entry.file_type().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "it could not be read.")?;
         let name = entry.file_name();
         // Links inside a skill could reach anywhere on the device, so they are not followed.
         if kind.is_symlink() || name == ".git" || name == "node_modules" { continue; }
         if kind.is_dir() { copy(&entry.path(), &to.join(&name), budget)?; continue; }
-        let len = entry.metadata().map_err(|_| "it could not be read.")?.len();
+        let len = entry.metadata().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "it could not be read.")?.len();
         if budget.0 == 0 || len > budget.1 { return Err("the chosen skills are too large (4,000 files or 64 MB in total)."); }
         budget.0 -= 1;
         budget.1 -= len;
-        fs::copy(entry.path(), to.join(&name)).map_err(|_| "a file could not be copied.")?;
+        fs::copy(entry.path(), to.join(&name)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "a file could not be copied.")?;
     }
     Ok(())
 }

@@ -57,7 +57,8 @@ async function capture(page,name){
    if(document.documentElement.scrollWidth>width+1)problems.push("document "+document.documentElement.scrollWidth+" > "+width);
    for(const el of document.querySelectorAll("input,select,textarea,button,summary")){
      const rect=el.getBoundingClientRect();
-     if(!rect.width||!rect.height)continue;
+     // Closed <details> keep layout boxes but are not rendered; checkVisibility skips them.
+     if(!rect.width||!rect.height||!el.checkVisibility())continue;
      const label=el.getAttribute("aria-label")||el.labels?.[0]?.innerText||el.innerText||el.getAttribute("aria-labelledby");
      if(!label?.trim())problems.push("Missing accessible label: "+el.outerHTML.slice(0,90));
      if(rect.right>width+1||rect.left< -1)problems.push("Overflow: "+label?.slice(0,50));

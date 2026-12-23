@@ -24,7 +24,7 @@ import { OperatingInstructions } from "./OperatingInstructions";
 const Hall = lazy(()=>import("./WorkforceHall"));
 export interface Department {id:string;name:string;revision:number;archived:boolean}
 export interface Employee {id:string;name:string;role:string;departmentId:string;mission:string;instructions:string;capacity:number;status:string;revision:number}
-interface Roster {departments:Department[];employees:Employee[]}
+interface Roster {departments:Department[];employees:Employee[];heads?:[string,string][]}
 interface History extends Employee {reason:string;recordedAt:string}
 function EmployeeInitials({person}:{person:Employee}){
   const initials=person.name.trim().split(/\s+/).slice(0,2).map(part=>Array.from(part)[0]).join("").toUpperCase();
@@ -45,6 +45,16 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
   const [notice,setNotice]=useState("");
   const pending=useRef(false), hireId=useRef(crypto.randomUUID()),deptId=useRef(crypto.randomUUID());
   const employee=roster?.employees.find(e=>e.id===tab);
+  const [finished,announce]=useState<{id:string;text:string}[]>([]);
+  const seen=useRef<Map<string,number>|null>(null);
+  useEffect(()=>{
+    const versions=new Map(board.map(w=>[w.id,w.deliveries.length]));
+    const previous=seen.current;seen.current=versions;
+    if(!previous||!roster)return;
+    const fresh=board.filter(w=>w.state==="review"&&w.deliveries.length>(previous.get(w.id)??0));
+    if(fresh.length)announce(list=>[...fresh.map(w=>({id:w.id,text:(roster.employees.find(e=>e.id===w.owner)?.name??"An employee")+" finished “"+w.title+"”. It's ready for your review."})),...list.filter(n=>!fresh.some(w=>w.id===n.id))].slice(0,3));
+  },[board,roster]);
+  useEffect(()=>{seen.current=null;announce([])},[worldId]);
   useEffect(()=>{
     let live=true;
     let pending=false;
@@ -59,7 +69,8 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
       finally{pending=false}
     }
     void refreshCampus();
-    const timer=section==="3D world"?setInterval(()=>{if(!document.hidden)void refreshCampus()},3000):undefined;
+    // Keep watching in every view so finished work is announced wherever the user is.
+    const timer=setInterval(()=>{if(!document.hidden)void refreshCampus()},section==="3D world"?3000:10000);
     return ()=>{live=false;clearInterval(timer)}
   },[worldId,serial,section]);
   useEffect(()=>{
@@ -77,7 +88,7 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
     catch(e){setNotice("");fail(errorMessage(e));refresh(n=>n+1)}
     finally{pending.current=false;setBusy(false)}
   }
-  const giveWork=(to?:string)=><GiveWork key={to} worldId={worldId} departments={activeDepts} {...{projects,employees,board,busy,run,to}} onProject={onProjectsChanged}/>;
+  const giveWork=(to?:string)=><GiveWork key={to} worldId={worldId} departments={activeDepts} {...{projects,employees,board,busy,run,to}} heads={roster?.heads} onProject={onProjectsChanged}/>;
   const quickHire=(departmentId?:string)=><QuickHire key={departmentId} worldId={worldId} departments={activeDepts} {...{employees,busy,run,departmentId}}/>;
   function select(id:string|null, viaHall=false){markHall(viaHall);choose(id);editing(false);changeState("");fail("");setNotice("")}
   const anchor=useRef<HTMLDivElement>(null);
@@ -103,6 +114,7 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
       employee?"Profile saved.":"Employee hired on probation.",()=>{choose(id);editing(false)})
   }
   const departments=roster?.departments??[], employees=roster?.employees??[];
+  const toReview=board.filter(w=>w.state==="review"&&w.deliveries.length>0).length;
   const activeDepts=departments.filter(d=>!d.archived);
   const origin=activeDepts.find(d=>d.id===hallDept);
   function returnToHall(){
@@ -112,12 +124,13 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
   const openCount=(id:string)=>board.filter(w=>(w.owner===id||w.contributor===id)&&["ready","review"].includes(w.state)).length;
   const coverage=edit&&!employee?roleCoverage(employees,proposal.departmentId,proposal.role,openCount):[];
   const location=(e:Employee)=>departments.find(d=>d.id===e.departmentId)?.name;
+  const headOf=(e:Employee)=>roster?.heads?.some(([d,id])=>d===e.departmentId&&id===e.id);
   const visiblePeople=section==="People"&&!employee&&!edit
     ?employees.filter(e=>[e.name,e.role,location(e)].join(" ").toLowerCase().includes(filter.trim().toLowerCase())):[];
   return <section className="pal-workforce" aria-label="Organisation">
     <header className="pw-heading"><h3>Organisation</h3><small>{countLabel(activeDepts.length,"department")} · {countLabel(employees.filter(e=>e.status!=="retired").length,"employee")}</small></header>
     <nav className="pw-nav" aria-label="Organisation views">{([["People",UsersRound],["Departments",Building2],["Work",ClipboardList],["Runs",HistoryIcon],["3D world",Landmark],["AI connections",Cable]] as const).map(([name,Icon])=>
-      <button key={name} aria-pressed={section===name} onClick={()=>navigate(name)}><Icon size={16}/>{name}</button>)}</nav>
+      <button key={name} aria-pressed={section===name} onClick={()=>navigate(name)}><Icon size={16}/>{name}{name==="Work"&&toReview>0&&<span className="work-badge" aria-hidden="true" title={toReview+" ready for review"}>{toReview}</span>}</button>)}</nav>
     {route&&<div className="work-location" ref={anchor} tabIndex={-1}>
       {navigation.backButton}
       <strong>{route.kind==="employee"?"Employee profile":route.kind==="runs"?"Runs":route.workId?"Assignment details":"Work"}</strong>
@@ -125,13 +138,14 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
     {route?.kind==="employee"&&roster&&!employee&&<p role="alert">This employee is unavailable in this company.</p>}
     {error && <div role="alert">{error} <button onClick={()=>{fail("");refresh(n=>n+1)}}>Refresh</button></div>}
     {notice && <p role="status">{notice}</p>}
+    {finished.map(n=><div key={n.id} className="connect-message work-finished" role="status">{n.text} <button type="button" onClick={()=>{announce(list=>list.filter(x=>x.id!==n.id));workLinks.work(n.id)}}>Review now</button> <button type="button" aria-label="Dismiss" onClick={()=>announce(list=>list.filter(x=>x.id!==n.id))}>×</button></div>)}
     {execution.pending&&section!=="Work"&&<div className="connect-message" role="status">Task submitted for {execution.identity?.employee} using {execution.identity?.account}. <button type="button" onClick={()=>navigate("Work")}>View running task</button></div>}
     {roster&&section==="Runs"&&<ExecutionHistory
       key={JSON.stringify([worldId,runs?.workId,runs?.employeeId,runs?.runId])}
       {...{worldId,employees,board}} workId={runs?.workId} employeeId={runs?.employeeId} runId={runs?.runId}
       onWork={runLinks.work} onEmployee={runLinks.employee} onClearFilter={()=>navigate("Runs")}/>}
     {!roster&&!error&&<p role="status">Opening organisation…</p>}
-    {roster&&section==="3D world"&&<><div className="pw-bar"><label>View department<select aria-label="View department" value={origin?.id??""} onChange={e=>setHallDept(e.target.value)}><option value="">Whole company</option>{activeDepts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div><Suspense fallback={<p>Loading hall…</p>}><Hall projectCount={projectCount} archived={archived} giveWork={giveWork} quickHire={quickHire} renderDepartmentDesk={departmentId=><WorkDesk worldId={worldId} departmentId={departmentId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} desk={<WorkDesk worldId={worldId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} employees={employees} departments={activeDepts} dept={origin?.id??""} board={board} onDept={setHallDept} onSelect={id=>{select(id,true);sectionTo("People")}}/></Suspense></>}
+    {roster&&section==="3D world"&&<><div className="pw-bar"><label>View department<select aria-label="View department" value={origin?.id??""} onChange={e=>setHallDept(e.target.value)}><option value="">Whole company</option>{activeDepts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div><Suspense fallback={<p>Loading hall…</p>}><Hall heads={roster.heads??[]} projectCount={projectCount} archived={archived} giveWork={giveWork} quickHire={quickHire} renderDepartmentDesk={departmentId=><WorkDesk worldId={worldId} departmentId={departmentId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} desk={<WorkDesk worldId={worldId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} employees={employees} departments={activeDepts} dept={origin?.id??""} board={board} onDept={setHallDept} onSelect={id=>{select(id,true);sectionTo("People")}}/></Suspense></>}
     {section==="AI connections"&&<Connections worldId={worldId}/>}
     {roster&&section==="Departments"&&<>
       <div className="people-title"><h4>Departments</h4><span>{activeDepts.length} active</span></div>
@@ -180,12 +194,14 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
           <div className="person-identity"><EmployeeInitials person={employee}/><div><h4>{employee.name}</h4><p>{employee.role} · {location(employee)}</p></div>
             <span className="people-state" data-status={employee.status}>{employee.status}</span>
           </div>
+          {headOf(employee)&&<span className="people-state" data-status="head">Head of {location(employee)}</span>}
           <small>Profile v{employee.revision} · {openCount(employee.id)} of {employee.capacity} assignment slots occupied</small>
           {employee.mission&&<div><strong>Mission</strong><p>{employee.mission}</p></div>}
           {employee.instructions&&<details><summary>Operating instructions</summary><p>{employee.instructions}</p></details>}
         </div>
         {!archived&&!transition&&<div className="pw-actions">
           {employee.status!=="retired"&&<button onClick={()=>editing(true)}>Edit profile</button>}
+          {employee.status==="active"&&<button onClick={()=>void act("palace_set_department_head",{departmentId:employee.departmentId,employeeId:headOf(employee)?"":employee.id},headOf(employee)?employee.name+" is no longer head.":employee.name+" is now head of "+location(employee)+".")}>{headOf(employee)?"Remove as head":"Make head of "+location(employee)}</button>}
           {(["active","suspended","retired","probation"] as const).filter(s=>s!==employee.status&&(employee.status==="retired"?s==="probation":s!=="probation")).map(s=><button key={s} onClick={()=>changeState(s)}>{{active:"Activate employee",suspended:"Suspend employee",retired:"Retire employee",probation:"Rehire on probation"}[s]}</button>)}
         </div>}
         {!archived&&transition&&<form onSubmit={e=>{const reason=values(e).reason;void act("palace_transition_employee",{id:employee.id,revision:employee.revision,status:transition,reason},"Employment status updated.",()=>changeState(""))}}>

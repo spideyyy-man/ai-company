@@ -3,6 +3,7 @@ mod backup_snapshot;
 mod company;
 mod connectivity;
 mod db;
+mod errlog;
 mod device_skills;
 mod palace;
 mod palace_local;
@@ -27,7 +28,7 @@ type R<T> = Result<T, String>;
 fn with<T>(db: &State<Db>, f: impl FnOnce(&Connection) -> R<T>) -> R<T> {
     let conn =
         db.0.lock()
-            .map_err(|_| "Database is unavailable (lock poisoned); restart the app".to_string())?;
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database is unavailable (lock poisoned); restart the app".to_string())?;
     f(&conn)
 }
 
@@ -55,14 +56,14 @@ fn palace_create_world(
     with(&db, |conn| {
         let tx = conn
             .unchecked_transaction()
-            .map_err(|_| "Company creation unavailable.")?;
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Company creation unavailable.")?;
         let exists: bool = tx
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM palace_worlds WHERE id=?1)",
                 [&id],
                 |r| r.get(0),
             )
-            .map_err(|_| "Company creation unavailable.")?;
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Company creation unavailable.")?;
         let world = palace::create(&tx, &id, &name, &description)?;
         if !exists {
             for title in departments {
@@ -70,10 +71,10 @@ fn palace_create_world(
                     "INSERT INTO palace_departments(world_id,id,name) VALUES(?1,?2,?3)",
                     rusqlite::params![id, uuid::Uuid::new_v4().to_string(), title],
                 )
-                .map_err(|_| "Unable to create the starting departments.")?;
+                .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Unable to create the starting departments.")?;
             }
         }
-        tx.commit().map_err(|_| "Unable to save company.")?;
+        tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Unable to save company.")?;
         Ok(world)
     })
 }
@@ -181,6 +182,7 @@ fn main() {
                 dir = PathBuf::from(p)
             }
             std::fs::create_dir_all(&dir)?;
+            errlog::init(&dir);
             let path = dir.join("company.sqlite");
             let c = db::open(&path)?;
             // Any process owned by a previous app instance is no longer supervised here.
@@ -209,6 +211,7 @@ fn main() {
             workforce::palace_roster,
             workforce::palace_create_department,
             workforce::palace_configure_department,
+            workforce::palace_set_department_head,
             workforce::palace_save_employee,
             workforce::palace_transition_employee,
             workforce::palace_employee_history,

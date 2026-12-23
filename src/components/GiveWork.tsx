@@ -6,10 +6,10 @@ import {Conversation} from "./DirectorBrief";
 import {departmentHead,mentionedDepartment,pickAssignee,quickContract} from "./assignWork";
 
 export type Run=(task:()=>Promise<unknown>,message:string,done?:()=>void)=>Promise<void>;
-type Props={worldId:string;employees:Employee[];departments:{id:string;name:string}[];projects:{id:string;name:string}[];board:Work[];busy:boolean;run:Run;to?:string;onProject?:()=>void};
+type Props={worldId:string;employees:Employee[];departments:{id:string;name:string}[];projects:{id:string;name:string}[];board:Work[];busy:boolean;run:Run;to?:string;onProject?:()=>void;heads?:[string,string][]};
 
 // One instruction, one recipient: the director routes company-wide, a head routes inside the team, or name the person.
-export function GiveWork({worldId,employees,departments,projects,board,busy,run,to="director",onProject}:Props){
+export function GiveWork({worldId,employees,departments,projects,board,busy,run,to="director",onProject,heads=[]}:Props){
   const [recipient,choose]=useState(to),[text,write]=useState(""),[doneWhen,setDone]=useState(""),[project,setProject]=useState(projects[0]?.id??""),[newProject,nameProject]=useState("");
   const [problem,report]=useState("");
   const request=useRef(crypto.randomUUID()),created=useRef<string|undefined>(undefined);
@@ -17,7 +17,7 @@ export function GiveWork({worldId,employees,departments,projects,board,busy,run,
   const deptName=(id:string)=>departments.find(d=>d.id===id)?.name??"their department";
   const [kind,id]=recipient.split(":") as ["director"|"dept"|"emp",string?];
   const person=kind==="emp"?people.find(e=>e.id===id):undefined;
-  const head=kind==="dept"&&id?departmentHead(people,id):undefined;
+  const head=kind==="dept"&&id?departmentHead(people,id,heads):undefined;
   const speaker=kind==="director"?"Director":kind==="dept"?(head?head.name+", head of "+deptName(id!):deptName(id!)+" head"):person?.name??"Employee";
   const projectId=projects.some(p=>p.id===project)?project:projects[0]?.id;
 
@@ -49,7 +49,7 @@ export function GiveWork({worldId,employees,departments,projects,board,busy,run,
     <h4>Give work</h4>
     <label>To<select value={recipient} onChange={e=>{choose(e.target.value);report("")}}>
       <option value="director">The director · picks the best person</option>
-      <optgroup label="Department heads">{departments.map(d=>{const h=departmentHead(people,d.id);
+      <optgroup label="Department heads">{departments.map(d=>{const h=departmentHead(people,d.id,heads);
         return <option key={d.id} value={"dept:"+d.id}>{h?h.name+" · head of "+d.name:d.name+" · no one hired yet"}</option>})}</optgroup>
       <optgroup label="Employees">{people.map(e=><option key={e.id} value={"emp:"+e.id}>{e.name} · {e.role}{e.status==="active"?"":" · "+e.status}</option>)}</optgroup>
     </select></label>
@@ -57,7 +57,7 @@ export function GiveWork({worldId,employees,departments,projects,board,busy,run,
     <label>What needs doing<textarea rows={3} maxLength={3000} value={text} onChange={e=>write(e.target.value)} placeholder="Redesign the pricing page so plans are easier to compare."/></label>
     {projects.length?<label>Project<select value={projectId} onChange={e=>setProject(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       :<label>New project name<input maxLength={120} value={newProject} onChange={e=>nameProject(e.target.value)} placeholder="Website"/></label>}
-    <details><summary>Done when (optional)</summary><label>Acceptance criteria, one per line<textarea rows={2} maxLength={1500} value={doneWhen} onChange={e=>setDone(e.target.value)}/></label></details>
+    <details><summary>Done when (optional)</summary><label>Finished when (one check per line)<textarea rows={2} maxLength={1500} value={doneWhen} onChange={e=>setDone(e.target.value)}/></label></details>
     <button type="button" className="primary-btn" disabled={busy} onClick={give}>Give work to {kind==="emp"?speaker:kind==="dept"?(head?.name??deptName(id!)):"the director"}</button>
     {problem&&<p role="alert">{problem}</p>}
     {projectId&&<details><summary>Talk to {speaker} first</summary>

@@ -37,10 +37,10 @@ pub fn list(conn: &Connection, archived: bool) -> Result<Vec<World>, String> {
         .prepare(&format!(
             "SELECT {FIELDS} FROM palace_worlds WHERE archived=?1 ORDER BY name COLLATE NOCASE,id"
         ))
-        .map_err(|_| DB_ERROR)?;
-    let rows = stmt.query_map([archived], world).map_err(|_| DB_ERROR)?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
+    let rows = stmt.query_map([archived], world).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     rows.collect::<rusqlite::Result<_>>()
-        .map_err(|_| DB_ERROR.into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR.into())
 }
 
 fn get(conn: &Connection, id: &str) -> Result<World, String> {
@@ -50,7 +50,7 @@ fn get(conn: &Connection, id: &str) -> Result<World, String> {
         world,
     )
     .optional()
-    .map_err(|_| DB_ERROR)?
+    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?
     .ok_or_else(|| "World not found.".into())
 }
 
@@ -70,15 +70,15 @@ fn validate_text(name: &str, description: &str) -> Result<(), String> {
 
 pub fn create(conn: &Connection, id: &str, name: &str, description: &str) -> Result<World, String> {
     let id = Uuid::parse_str(id)
-        .map_err(|_| "invalid_world_id")?
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "invalid_world_id")?
         .to_string();
     let name = name.trim();
     let description = description.trim();
     validate_text(name, description)?;
     conn.execute("INSERT INTO palace_worlds(id,name,description) VALUES(?1,?2,?3) ON CONFLICT(id) DO NOTHING",
-        params![id, name, description]).map_err(|_| DB_ERROR)?;
+        params![id, name, description]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     let matches: bool = conn.query_row("SELECT name=?2 AND description=?3 FROM palace_world_revisions WHERE world_id=?1 AND revision=1",
-        params![id,name,description], |r| r.get(0)).map_err(|_| DB_ERROR)?;
+        params![id,name,description], |r| r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     if !matches {
         return Err("world_request_conflict".into());
     }
@@ -112,7 +112,7 @@ pub fn configure(
         return Err("Choose a six-digit hex colour and a profile of up to 1000 characters.".into());
     }
     let changed = conn.execute("UPDATE palace_worlds SET name=?3,description=?4,accent=?5,profile=?6,revision=revision+1
-        WHERE id=?1 AND revision=?2 AND archived=0", params![id,version,name,description,config.accent.to_lowercase(),profile]).map_err(|_| DB_ERROR)?;
+        WHERE id=?1 AND revision=?2 AND archived=0", params![id,version,name,description,config.accent.to_lowercase(),profile]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     if changed == 0 {
         return Err(CONFLICT.into());
     }
@@ -126,7 +126,7 @@ pub fn set_archived(
     archived: bool,
 ) -> Result<World, String> {
     let changed = conn.execute("UPDATE palace_worlds SET archived=?3,revision=revision+1 WHERE id=?1 AND revision=?2 AND archived<>?3",
-        params![id,version,archived]).map_err(|_| DB_ERROR)?;
+        params![id,version,archived]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     if changed == 0 {
         return Err(CONFLICT.into());
     }
@@ -139,10 +139,10 @@ pub fn history(conn: &Connection, id: &str) -> Result<Vec<World>, String> {
             "SELECT world_id,name,description,recorded_at,revision,archived,accent,profile
         FROM palace_world_revisions WHERE world_id=?1 ORDER BY revision DESC",
         )
-        .map_err(|_| DB_ERROR)?;
-    let rows = stmt.query_map([id], world).map_err(|_| DB_ERROR)?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
+    let rows = stmt.query_map([id], world).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     rows.collect::<rusqlite::Result<_>>()
-        .map_err(|_| DB_ERROR.into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR.into())
 }
 
 #[derive(Serialize)]
@@ -159,7 +159,7 @@ pub fn projects(conn: &Connection, id: &str, available: bool) -> Result<Vec<Proj
     }
     let mut stmt = conn.prepare("SELECT p.id,p.name,CASE WHEN NOT ?2 THEN (SELECT path FROM project_folders f WHERE f.project_id=p.id) ELSE NULL END FROM projects p
         WHERE (NOT ?2 AND EXISTS(SELECT 1 FROM palace_world_projects l WHERE l.project_id=p.id AND l.world_id=?1)) OR (?2 AND NOT EXISTS(SELECT 1 FROM palace_world_projects l WHERE l.project_id=p.id AND l.world_id=?1) AND p.status<>'archived')
-        ORDER BY p.name COLLATE NOCASE,p.id").map_err(|_| DB_ERROR)?;
+        ORDER BY p.name COLLATE NOCASE,p.id").inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     let rows = stmt
         .query_map(params![id, available], |r| {
             Ok(ProjectLink {
@@ -168,25 +168,25 @@ pub fn projects(conn: &Connection, id: &str, available: bool) -> Result<Vec<Proj
                 folder: r.get(2)?,
             })
         })
-        .map_err(|_| DB_ERROR)?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     rows.collect::<rusqlite::Result<_>>()
-        .map_err(|_| DB_ERROR.into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR.into())
 }
 
 pub fn set_project_folder(conn: &Connection, world: &str, project: &str, folder: &str) -> Result<(), String> {
-    let valid: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM palace_world_projects l JOIN palace_worlds w ON w.id=l.world_id JOIN projects p ON p.id=l.project_id WHERE l.world_id=?1 AND l.project_id=?2 AND w.archived=0 AND p.status<>'archived')", params![world, project], |r| r.get(0)).map_err(|_| DB_ERROR)?;
+    let valid: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM palace_world_projects l JOIN palace_worlds w ON w.id=l.world_id JOIN projects p ON p.id=l.project_id WHERE l.world_id=?1 AND l.project_id=?2 AND w.archived=0 AND p.status<>'archived')", params![world, project], |r| r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     if !valid { return Err("Choose a project linked to an active company.".into()); }
     let trimmed = folder.trim();
     if trimmed.is_empty() {
-        conn.execute("DELETE FROM project_folders WHERE project_id=?1", [project]).map_err(|_| DB_ERROR)?;
+        conn.execute("DELETE FROM project_folders WHERE project_id=?1", [project]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     } else {
         if trimmed.len()>4096 || trimmed.contains('\0') { return Err("Enter a valid local folder path.".into()); }
         let path = std::path::Path::new(trimmed);
         if !path.is_absolute() { return Err("Enter an absolute folder path.".into()); }
-        let canonical = path.canonicalize().map_err(|_| "Folder does not exist or cannot be accessed.")?;
+        let canonical = path.canonicalize().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Folder does not exist or cannot be accessed.")?;
         if !canonical.is_dir() { return Err("The project path must be a folder.".into()); }
         let stored = canonical.to_str().ok_or("Folder path cannot be represented as text.")?;
-        conn.execute("INSERT INTO project_folders(project_id,path) VALUES(?1,?2) ON CONFLICT(project_id) DO UPDATE SET path=excluded.path", params![project,stored]).map_err(|_| DB_ERROR)?;
+        conn.execute("INSERT INTO project_folders(project_id,path) VALUES(?1,?2) ON CONFLICT(project_id) DO UPDATE SET path=excluded.path", params![project,stored]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     }
     Ok(())
 }
@@ -201,7 +201,7 @@ pub fn assign(conn: &Connection, id: &str, project: &str, attach: bool) -> Resul
     };
     if conn
         .execute(sql, params![id, project])
-        .map_err(|_| DB_ERROR)?
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?
         != 1
     {
         return Err(

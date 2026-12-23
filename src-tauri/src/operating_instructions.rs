@@ -8,17 +8,17 @@ use tauri::State;
 pub struct Instructions { instructions:String, skill_text:String, revision:i64 }
 
 pub(crate) fn validate_scope(c:&Connection,w:&str,d:&str)->Result<(),String>{
- let ok:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM palace_worlds WHERE id=?1 AND archived=0) AND (?2='' OR EXISTS(SELECT 1 FROM palace_departments WHERE world_id=?1 AND id=?2 AND archived=0))",params![w,d],|r|r.get(0)).map_err(|_|"Unable to check scope.")?;
+ let ok:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM palace_worlds WHERE id=?1 AND archived=0) AND (?2='' OR EXISTS(SELECT 1 FROM palace_departments WHERE world_id=?1 AND id=?2 AND archived=0))",params![w,d],|r|r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Unable to check scope.")?;
  if ok {Ok(())} else {Err("Company or department is unavailable.".into())}
 }
 fn get(c:&Connection,w:&str,d:&str)->Result<Instructions,String>{
  validate_scope(c,w,d)?;
- c.query_row("SELECT instructions,skill_text,revision FROM operating_instructions WHERE world_id=?1 AND department_id=?2",params![w,d],|r|Ok(Instructions{instructions:r.get(0)?,skill_text:r.get(1)?,revision:r.get(2)?})).optional().map_err(|_|"Instructions unavailable.".into()).map(|v|v.unwrap_or(Instructions{instructions:String::new(),skill_text:String::new(),revision:0}))
+ c.query_row("SELECT instructions,skill_text,revision FROM operating_instructions WHERE world_id=?1 AND department_id=?2",params![w,d],|r|Ok(Instructions{instructions:r.get(0)?,skill_text:r.get(1)?,revision:r.get(2)?})).optional().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Instructions unavailable.".into()).map(|v|v.unwrap_or(Instructions{instructions:String::new(),skill_text:String::new(),revision:0}))
 }
 fn save(c:&Connection,w:&str,d:&str,v:Instructions)->Result<(),String>{
  validate_scope(c,w,d)?;
  if v.instructions.chars().count()>8000 || v.skill_text.chars().count()>16000 || v.instructions.contains('\0') || v.skill_text.contains('\0') {return Err("Instructions exceed the limit or contain invalid characters.".into())}
- let n=if v.revision==0 {c.execute("INSERT OR IGNORE INTO operating_instructions(world_id,department_id,instructions,skill_text) VALUES(?1,?2,?3,?4)",params![w,d,v.instructions,v.skill_text])} else {c.execute("UPDATE operating_instructions SET instructions=?3,skill_text=?4,revision=revision+1 WHERE world_id=?1 AND department_id=?2 AND revision=?5",params![w,d,v.instructions,v.skill_text,v.revision])}.map_err(|_|"Unable to save instructions.")?;
+ let n=if v.revision==0 {c.execute("INSERT OR IGNORE INTO operating_instructions(world_id,department_id,instructions,skill_text) VALUES(?1,?2,?3,?4)",params![w,d,v.instructions,v.skill_text])} else {c.execute("UPDATE operating_instructions SET instructions=?3,skill_text=?4,revision=revision+1 WHERE world_id=?1 AND department_id=?2 AND revision=?5",params![w,d,v.instructions,v.skill_text,v.revision])}.inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Unable to save instructions.")?;
  if n==1 {Ok(())} else {Err("Instructions changed. Reload before saving.".into())}
 }
 #[tauri::command]

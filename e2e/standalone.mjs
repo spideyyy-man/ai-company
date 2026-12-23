@@ -13,9 +13,10 @@ import { activePlots, enterProperty, walkHeadquarters } from "./world-journey.mj
 
 // Release builds ignore AI_COMPANY_TEST_DIR and run startup migrations immediately.
 // Refuse unrelated executables before spawning, even when a global override is set.
-const exe = path.resolve(import.meta.dirname, "../src-tauri/target/debug/ai-company.exe");
-assert.ok(!process.env.E2E_EXE || path.resolve(process.env.E2E_EXE) === exe,
-  "Standalone acceptance requires the repository debug build. Unset E2E_EXE.");
+const repoExe = path.resolve(import.meta.dirname, "../src-tauri/target/debug/ai-company.exe");
+const isolatedExe = path.resolve(process.env.USERPROFILE, "Documents/Codex/ai-company-e2e-target/debug/ai-company.exe");
+const exe = process.env.E2E_EXE ? path.resolve(process.env.E2E_EXE) : repoExe;
+assert.ok(exe === repoExe || exe === isolatedExe, "Standalone acceptance requires the repository or isolated test debug build.");
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ai-company-acceptance-"));
 const fixtureDir = path.join(scratch, "db");
 const fixtureDb = path.join(fixtureDir, "company.sqlite");
@@ -79,7 +80,8 @@ async function visit(check) {
     assert.ok(fs.existsSync(fixtureDb) && fs.statSync(fixtureDb).size > 0,
       "Isolated database was not initialized. Refusing to modify company records.");
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
-    page.on("console",m=>{ if(m.type()==="error") console.log("WebView console:",m.text().slice(0,400)) });
+    // Blocked GLB textures (for example by the CSP) only surface as console errors.
+    page.on("console",m=>{ if(m.type()==="error"){ console.log("WebView console:",m.text().slice(0,400)); if(/Couldn't load texture/.test(m.text()))errors.push(m.text()); } });
     await check(page);assert.deepEqual(errors,[],"Unexpected WebView runtime errors");
   } finally {
     await browser?.close();
@@ -121,7 +123,7 @@ await visit(async page=>{
  console.log("PASS: physical station hit opened Mira's employee card");await org.getByRole("heading",{name:"Mira",exact:true}).waitFor();
  await org.getByRole("button",{name:"Activate employee"}).click();await org.getByLabel("Activation evidence").fill("Reviewed the sample briefing.");await org.getByRole("button",{name:"Confirm active"}).click();await org.getByText("Employment status updated.",{exact:true}).waitFor();
  await org.getByText("Permissions and reporting line",{exact:true}).click();await org.getByLabel("Allow local project reports").check();await org.getByRole("button",{name:"Save operating policy"}).click();await org.getByText("Operating policy saved.",{exact:true}).waitFor();
- await org.getByRole("button",{name:"3D world",exact:true}).click();await org.getByRole("button",{name:/Director.*desk/}).click();await org.getByText("Give the director an instruction",{exact:true}).click();await org.getByLabel("Instruction",{exact:true}).fill("Mira, report the status of First launch.");await org.getByLabel("Responsible department").selectOption({label:"Operations"});await org.getByRole("button",{name:"Prepare project brief"}).click();assert.match(await org.getByLabel("Brief title").inputValue(),/Mira/);await org.getByLabel("Brief title").fill("Independent company brief");await org.getByLabel("Objective",{exact:true}).fill("Report saved project readiness.");await org.getByLabel("Expected deliverable",{exact:true}).fill("One project status snapshot.");await org.getByLabel("Acceptance criteria").fill("Include the local project status");await org.getByLabel("Accountable owner").selectOption({label:"Mira · Reviewer"});await org.getByRole("button",{name:"Delegate brief"}).click();await org.getByRole("button",{name:"Generate project brief"}).click();await org.getByText(/Artifact v1/).waitFor();
+ await org.getByRole("button",{name:"3D world",exact:true}).click();await org.getByRole("button",{name:"Talk to the director",exact:true}).click();await org.getByText("Give the director an instruction",{exact:true}).click();await org.getByLabel("Instruction",{exact:true}).fill("Mira, report the status of First launch.");await org.getByLabel("Responsible department").selectOption({label:"Operations"});await org.getByRole("button",{name:"Prepare project brief"}).click();assert.match(await org.getByLabel("Brief title").inputValue(),/Mira/);await org.getByLabel("Brief title").fill("Independent company brief");await org.getByLabel("Objective",{exact:true}).fill("Report saved project readiness.");await org.getByLabel("Expected deliverable",{exact:true}).fill("One project status snapshot.");await org.getByLabel("Acceptance criteria").fill("Include the local project status");await org.getByLabel("Accountable owner").selectOption({label:"Mira · Reviewer"});await org.getByRole("button",{name:"Delegate brief"}).click();await org.getByRole("button",{name:"Generate project brief"}).click();await org.getByText(/Artifact v1/).first().waitFor();
  await org.getByRole("button",{name:/Review room/}).click();await org.getByRole("heading",{name:"Delivery history"}).waitFor();await page.waitForFunction(()=>{const d=document.querySelector(".pal-viewport canvas")?.dataset;return Number(d?.position?.split(",")[2]) < -12 && d?.travelling==="false"});await captureOffice(page,"review-room.png");await org.getByLabel("Review against criteria").fill("Project status and counts checked.");await org.getByRole("button",{name:"Submit review"}).click();await org.getByText("accepted",{exact:true}).waitFor();
  await org.getByRole("button",{name:"People",exact:true}).click();await org.getByRole("button",{name:"Hire employee",exact:true}).click();await org.getByLabel("Employee name",{exact:true}).fill("Quinn");await org.getByRole("combobox",{name:/^Department/}).selectOption({label:"Testing & QA"});await org.getByLabel("Job title",{exact:true}).fill("Reviewer");await org.getByRole("button",{name:"Hire on probation"}).click();await org.getByRole("heading",{name:"Quinn",exact:true}).waitFor();
  await org.getByRole("button",{name:"Activate employee"}).click();await org.getByLabel("Activation evidence").fill("Reviewed the sample briefing.");await org.getByRole("button",{name:"Confirm active"}).click();await org.getByText("Employment status updated.",{exact:true}).waitFor();

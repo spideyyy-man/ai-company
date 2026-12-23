@@ -53,7 +53,7 @@ pub(crate) fn local_request(method: &str, payload: Option<Value>) -> Result<Valu
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| "Unable to reach the local Ollama client.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Unable to reach the local Ollama client.")?;
     if let Some(v) = payload {
         if child
             .stdin
@@ -69,12 +69,12 @@ pub(crate) fn local_request(method: &str, payload: Option<Value>) -> Result<Valu
     }
     let result = child
         .wait_with_output()
-        .map_err(|_| "Local model response unavailable.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Local model response unavailable.")?;
     if !result.status.success() {
         return Err("Local Ollama is unavailable, timed out, or rejected the request.".into());
     }
     serde_json::from_slice(&result.stdout)
-        .map_err(|_| "Unexpected response from local Ollama.".into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Unexpected response from local Ollama.".into())
 }
 pub fn valid_name(n: &str) -> bool {
     !n.is_empty()
@@ -99,7 +99,7 @@ pub(crate) fn installed() -> Result<Vec<String>, String> {
 pub async fn palace_local_models() -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(installed)
         .await
-        .map_err(|_| "Local model list unavailable.")?
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Local model list unavailable.")?
 }
 
 #[derive(PartialEq)]
@@ -123,13 +123,13 @@ fn context(c: &Connection, w: &str, id: &str, rev: i64) -> Result<Context, Strin
         params![w,id,rev],|r|Ok(Context{owner:r.get(0)?,model:r.get(1)?,profile:r.get(2)?,policy:r.get(3)?,
         system:format!("Write a concise project brief using only the supplied project snapshot. State unknowns plainly. Role: {}. Mission: {}. Operating instructions: {}.",r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?),
         prompt:format!("Brief: {}\nAcceptance criteria: {}\nProject record:\n{}",r.get::<_,String>(7)?,r.get::<_,String>(8)?,r.get::<_,String>(9)?)}))
-        .optional().map_err(|_|"Local brief unavailable.")?.ok_or("The assignment or permission changed. Refresh the work desk.")?;
+        .optional().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Local brief unavailable.")?.ok_or("The assignment or permission changed. Refresh the work desk.")?;
     if !valid_name(&entry.model) {
         return Err("Select an installed model in the owner's operating policy.".into());
     }
     crate::company::check_job(c, w, id)?;
     crate::palace_work::assignment::requirements(c, w, id)?;
-    let mandate:Option<String>=c.query_row("SELECT ar.mandate FROM company_areas ar JOIN palace_work a ON ar.world_id=a.world_id AND ar.project_id=a.project_id WHERE a.world_id=?1 AND a.id=?2",[w,id],|r|r.get(0)).optional().map_err(|_|"Work area unavailable.")?;
+    let mandate:Option<String>=c.query_row("SELECT ar.mandate FROM company_areas ar JOIN palace_work a ON ar.world_id=a.world_id AND ar.project_id=a.project_id WHERE a.world_id=?1 AND a.id=?2",[w,id],|r|r.get(0)).optional().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Work area unavailable.")?;
     if let Some(text) = mandate {
         entry
             .prompt
@@ -144,18 +144,18 @@ fn context(c: &Connection, w: &str, id: &str, rev: i64) -> Result<Context, Strin
 fn draft(c: &Connection, w: &str, id: &str, rev: i64, allow_cloud: bool) -> Result<(), String> {
     let tx = c
         .unchecked_transaction()
-        .map_err(|_| "Run queue unavailable.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Run queue unavailable.")?;
     let start = context(&tx, w, id, rev)?;
     tx.execute("UPDATE palace_local_runs SET state='interrupted',reason='Local run timed out or Project OS restarted.',finished=unixepoch()
-        WHERE state='running' AND started<unixepoch()-360",[]).map_err(|_|"Run queue unavailable.")?;
+        WHERE state='running' AND started<unixepoch()-360",[]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Run queue unavailable.")?;
     let run = uuid::Uuid::new_v4().to_string();
     // Reserve one device slot across worlds; bounded local inference shares memory with the desktop.
     let count=tx.execute("INSERT INTO palace_local_runs(id,world_id,work_id,model,state) SELECT ?1,?2,?3,?4,'running'
-        WHERE NOT EXISTS (SELECT 1 FROM palace_local_runs WHERE state='running')",params![run,w,id,start.model]).map_err(|_|"Model is busy.")?;
+        WHERE NOT EXISTS (SELECT 1 FROM palace_local_runs WHERE state='running')",params![run,w,id,start.model]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Model is busy.")?;
     if count != 1 {
         return Err("A local model run already has the device slot.".into());
     }
-    tx.commit().map_err(|_| "Unable to reserve model.")?;
+    tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Unable to reserve model.")?;
     let result = (|| -> Result<(), String> {
         let (adapter, content) = if let Some((provider, model)) = start
             .model
@@ -208,7 +208,7 @@ fn draft(c: &Connection, w: &str, id: &str, rev: i64, allow_cloud: bool) -> Resu
         };
         let tx = c
             .unchecked_transaction()
-            .map_err(|_| "Unable to record model response.")?;
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Unable to record model response.")?;
         if context(&tx, w, id, rev)? != start {
             return Err(
                 "Employee configuration changed during generation. The result was discarded."
@@ -217,17 +217,17 @@ fn draft(c: &Connection, w: &str, id: &str, rev: i64, allow_cloud: bool) -> Resu
         }
         tx.execute("INSERT INTO palace_deliveries(world_id,work_id,version,content,owner,profile_revision,adapter,model)
             SELECT ?1,?2,COALESCE(MAX(version),0)+1,?3,?4,?5,?7,?6 FROM palace_deliveries WHERE world_id=?1 AND work_id=?2",
-            params![w,id,content,start.owner,start.profile,start.model,adapter]).map_err(|_|"Unable to record model artifact.")?;
-        tx.execute("UPDATE palace_work SET revision=revision+1,reason='Model draft ready for Director review.' WHERE world_id=?1 AND id=?2",[w,id]).map_err(|_|"Unable to record draft.")?;
+            params![w,id,content,start.owner,start.profile,start.model,adapter]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Unable to record model artifact.")?;
+        tx.execute("UPDATE palace_work SET revision=revision+1,reason='Model draft ready for Director review.' WHERE world_id=?1 AND id=?2",[w,id]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Unable to record draft.")?;
         tx.execute(
             "UPDATE palace_local_runs SET state='completed',finished=unixepoch() WHERE id=?1",
             [&run],
         )
-        .map_err(|_| "Unable to finish run.")?;
-        tx.commit().map_err(|_| "Unable to finish run.".into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Unable to finish run.")?;
+        tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Unable to finish run.".into())
     })();
     if let Err(reason) = &result {
-        c.execute("UPDATE palace_local_runs SET state='failed',finished=unixepoch(),reason=?2 WHERE id=?1",params![run,reason]).map_err(|_|"Unable to record run failure.")?;
+        c.execute("UPDATE palace_local_runs SET state='failed',finished=unixepoch(),reason=?2 WHERE id=?1",params![run,reason]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Unable to record run failure.")?;
     }
     result
 }

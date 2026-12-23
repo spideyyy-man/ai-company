@@ -200,8 +200,8 @@ await visit(async page => {
   await assert.rejects(()=>invoke("palace_assign_project",{id:worldId,project:otherProjects[0].id,attach:false}),/assignment has changed/);
   const inventoryId = otherProjects.find(project=>project.name==="Inventory test").id;
   await invoke("palace_assign_project",{id:other.id,project:inventoryId,attach:false});
-  assert.ok(!(await invoke("palace_world_projects",{id:worldId,available:true})).some(project=>project.id===inventoryId));
-  await assert.rejects(()=>invoke("palace_assign_project",{id:worldId,project:inventoryId,attach:true}),/assignment has changed/);
+  // Since schema v9 projects can be shared between companies (see shared-project.mjs), so an unlinked project is offered to both.
+  assert.ok((await invoke("palace_world_projects",{id:worldId,available:true})).some(project=>project.id===inventoryId));
   assert.ok((await invoke("palace_world_projects",{id:other.id,available:true})).some(project=>project.id===inventoryId));
   await invoke("palace_assign_project",{id:other.id,project:inventoryId,attach:true});
   await assert.rejects(()=>invoke("palace_configure_department",{

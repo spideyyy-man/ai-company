@@ -134,8 +134,8 @@ pub fn connectivity_execution_page(
     query: RunFilter,
     db: State<crate::Db>,
 ) -> Result<Page, String> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
-    page(&conn, &world_id, query).map_err(|_| "Could not read execution history.".into())
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
+    page(&conn, &world_id, query).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not read execution history.".into())
 }
 
 #[cfg(test)]

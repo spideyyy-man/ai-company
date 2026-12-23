@@ -1,4 +1,5 @@
-import {useEffect,useMemo,useState,type ReactNode} from "react";
+import {useEffect,useMemo,useRef,useState,type ReactNode} from "react";
+import {useFrame} from "@react-three/fiber";
 import {DoubleSide,Mesh,MeshStandardMaterial,type Group} from "three";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {employeeLook} from "./EmployeeCharacter";
@@ -28,13 +29,24 @@ function load(index:number){
 }
 
 // Faces +Z with the feet at the origin; shows the fallback until the scan arrives or if it fails.
-export function Avatar({index,pose,fallback=null}:{index:number;pose:"seated"|"standing";fallback?:ReactNode}){
+export function Avatar({index,pose,fallback=null,seed=index,working=false}:{index:number;pose:"seated"|"standing";fallback?:ReactNode;seed?:number;working?:boolean}){
   const [kit,setKit]=useState<Group|null>(null);
+  const body=useRef<Group>(null);
+  const reduced=useMemo(()=>window.matchMedia("(prefers-reduced-motion: reduce)"),[]);
+  // Baked meshes have no skeleton: breathe, sway and, when working, lean into the keyboard about the feet.
+  useFrame(({clock})=>{
+    const g=body.current;
+    if(!g||reduced.matches)return;
+    const t=clock.elapsedTime+seed%17;
+    g.rotation.y=Math.sin(t*.43)*.035;
+    g.scale.y=1+Math.sin(t*1.7)*.004;
+    g.rotation.x=working?.012+Math.sin(t*7.3)*.004:Math.sin(t*.61)*.006;
+  });
   useEffect(()=>{
     let live=true;
     load(index).then(scene=>{if(live)setKit(scene)},()=>{});
     return ()=>{live=false};
   },[index]);
   const model=useMemo(()=>kit?.getObjectByName("Avatar"+index+"_"+pose)?.clone(true),[kit,index,pose]);
-  return model?<primitive object={model}/>:<>{fallback}</>;
+  return model?<group ref={body}><primitive object={model}/></group>:<>{fallback}</>;
 }

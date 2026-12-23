@@ -45,7 +45,7 @@ fn bounded(v: &Option<String>, max: usize) -> Result<&str, String> {
     }
 }
 fn list(c: &Connection, w: &str, e: &str) -> Result<Vec<Check>, String> {
-    let mut q=c.prepare("SELECT id,title,rubric,threshold,required,withdrawn FROM palace_skill_checks WHERE world_id=?1 AND employee_id=?2 ORDER BY withdrawn<>'',title COLLATE NOCASE").map_err(|_|"Checks unavailable.")?;
+    let mut q=c.prepare("SELECT id,title,rubric,threshold,required,withdrawn FROM palace_skill_checks WHERE world_id=?1 AND employee_id=?2 ORDER BY withdrawn<>'',title COLLATE NOCASE").inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Checks unavailable.")?;
     let mut rows = q
         .query_map([w, e], |r| {
             Ok(Check {
@@ -58,10 +58,10 @@ fn list(c: &Connection, w: &str, e: &str) -> Result<Vec<Check>, String> {
                 attempts: vec![],
             })
         })
-        .map_err(|_| "Checks unavailable.")?
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Checks unavailable.")?
         .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|_| "Checks unavailable.")?;
-    let mut attempts=c.prepare("SELECT id,profile_revision,score,evidence,created FROM palace_skill_attempts WHERE world_id=?1 AND employee_id=?2 AND skill_id=?3 ORDER BY id DESC LIMIT 12").map_err(|_|"Evidence unavailable.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Checks unavailable.")?;
+    let mut attempts=c.prepare("SELECT id,profile_revision,score,evidence,created FROM palace_skill_attempts WHERE world_id=?1 AND employee_id=?2 AND skill_id=?3 ORDER BY id DESC LIMIT 12").inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Evidence unavailable.")?;
     for row in &mut rows {
         row.attempts = attempts
             .query_map([w, e, &row.id], |r| {
@@ -73,14 +73,14 @@ fn list(c: &Connection, w: &str, e: &str) -> Result<Vec<Check>, String> {
                     created: r.get(4)?,
                 })
             })
-            .map_err(|_| "Evidence unavailable.")?
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Evidence unavailable.")?
             .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|_| "Evidence unavailable.")?;
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Evidence unavailable.")?;
     }
     Ok(rows)
 }
 pub fn activation_gate(c: &Connection, w: &str, e: &str, revision: i64) -> Result<(), String> {
-    let missing:i64=c.query_row("SELECT count(*) FROM palace_skill_checks k WHERE world_id=?1 AND employee_id=?2 AND withdrawn='' AND required=1 AND COALESCE((SELECT score FROM palace_skill_attempts a WHERE a.world_id=k.world_id AND a.employee_id=k.employee_id AND a.skill_id=k.id AND profile_revision=?3 ORDER BY a.id DESC LIMIT 1),-1)<threshold",params![w,e,revision],|r|r.get(0)).map_err(|_|"Cannot verify the employee's skill checks.")?;
+    let missing:i64=c.query_row("SELECT count(*) FROM palace_skill_checks k WHERE world_id=?1 AND employee_id=?2 AND withdrawn='' AND required=1 AND COALESCE((SELECT score FROM palace_skill_attempts a WHERE a.world_id=k.world_id AND a.employee_id=k.employee_id AND a.skill_id=k.id AND profile_revision=?3 ORDER BY a.id DESC LIMIT 1),-1)<threshold",params![w,e,revision],|r|r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Cannot verify the employee's skill checks.")?;
     if missing > 0 {
         Err(format!(
             "Pass {missing} required skill check(s) for this profile before activation."
@@ -95,8 +95,8 @@ fn change(c: &Connection, w: &str, e: &str, x: Change) -> Result<(), String> {
     }
     let tx = c
         .unchecked_transaction()
-        .map_err(|_| "Skill checks are busy.")?;
-    let ok:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM palace_employees e JOIN palace_worlds w ON w.id=e.world_id WHERE e.world_id=?1 AND e.id=?2 AND e.revision=?3 AND e.status IN ('probation','suspended') AND w.archived=0)",params![w,e,x.revision],|r|r.get(0)).map_err(|_|"Employee unavailable.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Skill checks are busy.")?;
+    let ok:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM palace_employees e JOIN palace_worlds w ON w.id=e.world_id WHERE e.world_id=?1 AND e.id=?2 AND e.revision=?3 AND e.status IN ('probation','suspended') AND w.archived=0)",params![w,e,x.revision],|r|r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Employee unavailable.")?;
     if !ok {
         return Err("Reopen the current employee profile. Only probationary or suspended employees can be assessed.".into());
     }
@@ -108,34 +108,34 @@ fn change(c: &Connection, w: &str, e: &str, x: Change) -> Result<(), String> {
                 .threshold
                 .filter(|n| (1..=100).contains(n))
                 .ok_or("Choose a pass mark from 1 to 100.")?;
-            let n:i64=tx.query_row("SELECT count(*) FROM palace_skill_checks WHERE world_id=?1 AND employee_id=?2 AND withdrawn=''",[w,e],|r|r.get(0)).map_err(|_|"Checks unavailable.")?;
+            let n:i64=tx.query_row("SELECT count(*) FROM palace_skill_checks WHERE world_id=?1 AND employee_id=?2 AND withdrawn=''",[w,e],|r|r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Checks unavailable.")?;
             if n >= 32 {
                 return Err("At most 32 current checks are supported per employee.".into());
             }
-            tx.execute("INSERT INTO palace_skill_checks(id,world_id,employee_id,title,rubric,threshold,required) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![x.check_id,w,e,title,rubric,threshold,x.required.unwrap_or(true)]).map_err(|_|"A check with that name or ID already exists.")?;
+            tx.execute("INSERT INTO palace_skill_checks(id,world_id,employee_id,title,rubric,threshold,required) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![x.check_id,w,e,title,rubric,threshold,x.required.unwrap_or(true)]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"A check with that name or ID already exists.")?;
         }
         "assess" | "withdraw" => {
             let evidence = bounded(&x.evidence, 1600)?;
-            let last:i64=tx.query_row("SELECT COALESCE((SELECT max(a.id) FROM palace_skill_attempts a WHERE a.world_id=k.world_id AND a.employee_id=k.employee_id AND a.skill_id=k.id),0) FROM palace_skill_checks k WHERE world_id=?1 AND employee_id=?2 AND id=?3 AND withdrawn=''",params![w,e,x.check_id],|r|r.get(0)).map_err(|_|"Check unavailable.")?;
+            let last:i64=tx.query_row("SELECT COALESCE((SELECT max(a.id) FROM palace_skill_attempts a WHERE a.world_id=k.world_id AND a.employee_id=k.employee_id AND a.skill_id=k.id),0) FROM palace_skill_checks k WHERE world_id=?1 AND employee_id=?2 AND id=?3 AND withdrawn=''",params![w,e,x.check_id],|r|r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Check unavailable.")?;
             if last != x.last_attempt {
                 return Err(
                     "A newer assessment was recorded. Reopen the checks before saving.".into(),
                 );
             }
             if x.kind == "withdraw" {
-                tx.execute("UPDATE palace_skill_checks SET withdrawn=?4 WHERE world_id=?1 AND employee_id=?2 AND id=?3",params![w,e,x.check_id,evidence]).map_err(|_|"Unable to withdraw check.")?;
+                tx.execute("UPDATE palace_skill_checks SET withdrawn=?4 WHERE world_id=?1 AND employee_id=?2 AND id=?3",params![w,e,x.check_id,evidence]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Unable to withdraw check.")?;
             } else {
                 let score = x
                     .score
                     .filter(|n| (0..=100).contains(n))
                     .ok_or("Score must be from 0 to 100.")?;
-                tx.execute("INSERT INTO palace_skill_attempts(world_id,employee_id,skill_id,profile_revision,score,evidence) VALUES(?1,?2,?3,?4,?5,?6)",params![w,e,x.check_id,x.revision,score,evidence]).map_err(|_|"Unable to save assessment.")?;
+                tx.execute("INSERT INTO palace_skill_attempts(world_id,employee_id,skill_id,profile_revision,score,evidence) VALUES(?1,?2,?3,?4,?5,?6)",params![w,e,x.check_id,x.revision,score,evidence]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Unable to save assessment.")?;
             }
         }
         _ => return Err("Unknown assessment action.".into()),
     }
     tx.commit()
-        .map_err(|_| "Unable to save the skill check.".into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Unable to save the skill check.".into())
 }
 #[tauri::command]
 pub fn palace_skill_checks(

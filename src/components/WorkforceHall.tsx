@@ -17,6 +17,7 @@ import {floorElevation,floorName,planHeadquarters,type locate} from "../scene/of
 import {GalleryStructure,UpperGallery} from "./UpperGallery";
 import {StationRoster} from "./StationRoster";
 import {departmentWork} from "./departmentWork";
+import {departmentHead} from "./assignWork";
 import {hasWebGL} from "../scene/palette";
 import {activity} from "../officeActivity";
 import type {Work} from "./WorkDesk";
@@ -29,8 +30,8 @@ function Station({review,z,lines,onOpen}:{review?:boolean;z:number;lines:string[
  <Box p={[0,.53,0]} s={[3.7,1.06,.58]} c="#635343"/><Box p={[0,1.09,0]} s={[3.9,.08,.77]} c="#d0c0a1"/>
  <Box p={[0,1.77,-.26]} s={[3.35,1.19,.09]} c="#424b4e"/><Print lines={lines} w={3.22} h={1.08} y={1.77} z={-.20}/></group>
 }
-type Props={projectCount?:number;employees:Seat[];departments:{id:string;name:string}[];dept:string;board:Work[];onDept:(id:string)=>void;onSelect:(id:string)=>void;desk:ReactNode;renderDepartmentDesk?:(departmentId:string)=>ReactNode;archived?:boolean;giveWork?:(to:string)=>ReactNode;quickHire?:(departmentId?:string)=>ReactNode};
-export default function WorkforceHall({projectCount,employees,departments,dept,board,onDept,onSelect,desk,renderDepartmentDesk,archived,giveWork,quickHire}:Props){
+type Props={projectCount?:number;employees:Seat[];departments:{id:string;name:string}[];dept:string;board:Work[];onDept:(id:string)=>void;onSelect:(id:string)=>void;desk:ReactNode;renderDepartmentDesk?:(departmentId:string)=>ReactNode;heads?:[string,string][];archived?:boolean;giveWork?:(to:string)=>ReactNode;quickHire?:(departmentId?:string)=>ReactNode};
+export default function WorkforceHall({projectCount,employees,departments,dept,board,onDept,onSelect,desk,renderDepartmentDesk,archived,giveWork,quickHire,heads=[]}:Props){
  const [assign,setAssign]=useState(""),[hiring,setHiring]=useState<string|null>(null);
  const assignTo=(to:string)=>{if(document.pointerLockElement)document.exitPointerLock();setHiring(null);setAssign(to)};
  const hireInto=(id:string)=>{if(document.pointerLockElement)document.exitPointerLock();setAssign("");setHiring(id)};
@@ -141,7 +142,7 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
  <pointLight position={[0,2.98,1]} color="#ffdbac" intensity={16} distance={13}/>
  <CoveredGallery upper={level>0} rooms={floor.rooms} end={floor.end} onEnter={travel}/>
  {level>0?<UpperGallery rooms={floor.rooms} end={floor.end} level={level} onLift={()=>visit("lobby")}/>:<Station review z={floor.end+.42} lines={["Delivery & review",pending.length+" waiting for review",latest[0]?.title??"No deliveries yet"]} onOpen={()=>visit("review")}/>}
- {floor.rooms.map(room=><Room key={room.id} room={room} people={roster.filter(p=>p.departmentId===room.id)} board={board} onEnter={()=>travel(room.id)} onOpenBoard={()=>boardFor(room.id)} onPerson={id=>{if(dept!==room.id)travel(room.id);inspect(id)}} onHire={quickHire&&!archived?()=>hireInto(room.id):undefined}/>)}
+ {floor.rooms.map(room=><Room key={room.id} room={room} people={roster.filter(p=>p.departmentId===room.id)} board={board} onEnter={()=>travel(room.id)} onOpenBoard={()=>boardFor(room.id)} onPerson={id=>{if(dept!==room.id)travel(room.id);inspect(id)}} onHire={quickHire&&!archived?()=>hireInto(room.id):undefined} headId={departmentHead(roster,room.id,heads)?.id}/>)}
  {reviewers.map((r,index)=><ReviewWalk key={r.person.id+r.work.id} {...r} end={floor.end+(level?6.45:0)} index={index} open={()=>visit("review")}/>)}
  </group>
  <OfficeWalk level={level} rooms={floor.rooms} end={floor.end} destination={destination} reset={reset} mode={mode} viewReset={viewReset} mapMarker={mapMarker} onLocation={reached}/>

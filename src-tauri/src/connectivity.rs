@@ -106,7 +106,7 @@ mod vault {
         let path = root.join(format!("{id}.dpapi"));
         let temp = root.join(format!("{id}.tmp"));
         fs::write(&temp, encrypted).map_err(|_| "Could not write encrypted credential.")?;
-        fs::rename(&temp, &path).map_err(|_| {
+        fs::rename(&temp, &path).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| {
             let _ = fs::remove_file(&temp);
             "Could not commit encrypted credential."
         })?;
@@ -177,19 +177,19 @@ fn account_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ConnectedAccoun
 
 #[tauri::command]
 pub fn connectivity_accounts(world_id: String, db: State<crate::Db>) -> R<Vec<ConnectedAccount>> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let mut stmt = conn
         .prepare(
             "SELECT a.id,a.world_id,a.provider_id,a.label,a.auth_kind,a.status,c.runtime
          FROM provider_accounts a LEFT JOIN cli_environments c ON c.account_id=a.id
          WHERE a.world_id=?1 ORDER BY a.provider_id,a.created_at",
         )
-        .map_err(|_| "Could not load connected accounts.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load connected accounts.")?;
     let rows = stmt
         .query_map([world_id], account_from_row)
-        .map_err(|_| "Could not load connected accounts.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load connected accounts.")?;
     rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|_| "Could not read connected accounts.".into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not read connected accounts.".into())
 }
 
 #[tauri::command]
@@ -210,14 +210,14 @@ pub fn connectivity_add_api_account(
     if !(8..=16_384).contains(&key.len()) || key.chars().any(char::is_whitespace) {
         return Err("Enter a valid API credential.".into());
     }
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let active: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM palace_worlds WHERE id=?1 AND archived=0)",
             [&world_id],
             |r| r.get(0),
         )
-        .map_err(|_| "Company unavailable.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Company unavailable.")?;
     if !active {
         return Err("Connect accounts to an active company.".into());
     }
@@ -230,7 +230,7 @@ pub fn connectivity_add_api_account(
     let locator = vault::store(&vault_root, &credential_ref, key.as_bytes())?;
     let tx = conn
         .unchecked_transaction()
-        .map_err(|_| "Could not start account transaction.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not start account transaction.")?;
     let result = (|| -> R<()> {
         tx.execute(
             "INSERT INTO credential_vault_refs(id,backend,locator) VALUES(?1,'windows_dpapi',?2)",
@@ -247,7 +247,7 @@ pub fn connectivity_add_api_account(
         vault::remove(&locator);
         return Err(error);
     }
-    tx.commit().map_err(|_| {
+    tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| {
         vault::remove(&locator);
         "Could not commit provider account.".to_string()
     })?;
@@ -269,14 +269,14 @@ pub fn connectivity_create_cli_account(
     if !safe_label(&label) {
         return Err("Account name must be 1–80 characters.".into());
     }
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let active: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM palace_worlds WHERE id=?1 AND archived=0)",
             [&world_id],
             |r| r.get(0),
         )
-        .map_err(|_| "Company unavailable.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Company unavailable.")?;
     if !active {
         return Err("Connect accounts to an active company.".into());
     }
@@ -287,15 +287,15 @@ pub fn connectivity_create_cli_account(
             .join("cli-accounts")
             .join(&runtime);
     let profile = root.join(&id);
-    fs::create_dir_all(&profile).map_err(|_| "Could not create isolated CLI profile.")?;
+    fs::create_dir_all(&profile).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not create isolated CLI profile.")?;
     let tx = conn
         .unchecked_transaction()
-        .map_err(|_| "Could not start account transaction.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not start account transaction.")?;
     let result = (|| -> R<()> {
         tx.execute("INSERT INTO provider_accounts(id,world_id,provider_id,label,auth_kind,status) VALUES(?1,?2,?3,?4,'cli','needs_auth')", params![id,world_id,provider_id,label.trim()]).map_err(|e| {
             if e.to_string().contains("UNIQUE") { "An account with this name already exists for that provider.".to_string() } else { "Could not save CLI account.".to_string() }
         })?;
-        tx.execute("INSERT INTO cli_environments(account_id,runtime,profile_path,isolation_strategy) VALUES(?1,?2,?3,?4)", params![id,runtime,profile.to_string_lossy(),isolation]).map_err(|_| "Could not register isolated CLI profile.")?;
+        tx.execute("INSERT INTO cli_environments(account_id,runtime,profile_path,isolation_strategy) VALUES(?1,?2,?3,?4)", params![id,runtime,profile.to_string_lossy(),isolation]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not register isolated CLI profile.")?;
         Ok(())
     })();
     if let Err(error) = result {
@@ -303,7 +303,7 @@ pub fn connectivity_create_cli_account(
         let _ = fs::remove_dir_all(&profile);
         return Err(error);
     }
-    tx.commit().map_err(|_| {
+    tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| {
         let _ = fs::remove_dir_all(&profile);
         "Could not commit CLI account.".to_string()
     })?;
@@ -312,14 +312,14 @@ pub fn connectivity_create_cli_account(
 
 #[tauri::command]
 pub fn connectivity_cli_login(account_id: String, db: State<crate::Db>) -> R<()> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let (runtime, profile): (String, String) = conn
         .query_row(
             "SELECT runtime,profile_path FROM cli_environments WHERE account_id=?1",
             [&account_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
-        .map_err(|_| "CLI account not found.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI account not found.")?;
     let (provider, args, env_name) = match runtime.as_str() {
         "claude_code" => (
             "claude",
@@ -333,7 +333,7 @@ pub fn connectivity_cli_login(account_id: String, db: State<crate::Db>) -> R<()>
         "{runtime} CLI is not installed in a supported location."
     ))?;
     let profile_path = PathBuf::from(profile);
-    fs::create_dir_all(&profile_path).map_err(|_| "CLI profile unavailable.")?;
+    fs::create_dir_all(&profile_path).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI profile unavailable.")?;
     let mut command = cli.command();
     command
         .args(args)
@@ -347,24 +347,24 @@ pub fn connectivity_cli_login(account_id: String, db: State<crate::Db>) -> R<()>
     }
     command
         .spawn()
-        .map_err(|_| format!("Could not launch {runtime} sign-in."))?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| format!("Could not launch {runtime} sign-in."))?;
     conn.execute(
         "UPDATE provider_accounts SET status='needs_auth',updated_at=unixepoch() WHERE id=?1",
         [&account_id],
     )
-    .map_err(|_| "Could not update account state.")?;
+    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not update account state.")?;
     Ok(())
 }
 
 #[tauri::command]
 pub fn connectivity_models(account_id: String, db: State<crate::Db>) -> R<Vec<ModelEntry>> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let mut stmt = conn
         .prepare(
             "SELECT model_id,COALESCE(display_name,model_id),enabled FROM model_catalog
          WHERE account_id=?1 ORDER BY model_id",
         )
-        .map_err(|_| "Could not load account models.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load account models.")?;
     let rows = stmt
         .query_map([account_id], |r| {
             Ok(ModelEntry {
@@ -373,9 +373,9 @@ pub fn connectivity_models(account_id: String, db: State<crate::Db>) -> R<Vec<Mo
                 enabled: r.get::<_, i64>(2)? == 1,
             })
         })
-        .map_err(|_| "Could not load account models.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load account models.")?;
     rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|_| "Could not read account models.".into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not read account models.".into())
 }
 
 #[tauri::command]
@@ -385,13 +385,13 @@ pub fn connectivity_set_model_enabled(
     enabled: bool,
     db: State<crate::Db>,
 ) -> R<()> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let changed = conn
         .execute(
             "UPDATE model_catalog SET enabled=?1 WHERE account_id=?2 AND model_id=?3",
             params![if enabled { 1 } else { 0 }, account_id, model_id],
         )
-        .map_err(|_| "Could not update model permission.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not update model permission.")?;
     if changed == 0 {
         return Err("Model is not registered to this account.".into());
     }
@@ -402,7 +402,7 @@ fn ensure_account_idle(conn: &rusqlite::Connection, account_id: &str) -> R<()> {
         "SELECT EXISTS(SELECT 1 FROM connectivity_executions WHERE account_id=?1 AND status IN ('queued','running'))",
         [account_id],
         |row| row.get(0),
-    ).map_err(|_| "Could not check whether the account has active executions.")?;
+    ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not check whether the account has active executions.")?;
     if active {
         return Err("This account has active executions. Wait for them to finish before removing it.".into());
     }
@@ -411,12 +411,12 @@ fn ensure_account_idle(conn: &rusqlite::Connection, account_id: &str) -> R<()> {
 
 #[tauri::command]
 pub fn connectivity_remove_account(account_id: String, db: State<crate::Db>) -> R<()> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     ensure_account_idle(&conn, &account_id)?;
     let vault_locator: Option<String> = conn.query_row(
         "SELECT v.locator FROM provider_accounts a LEFT JOIN credential_vault_refs v ON v.id=a.credential_ref WHERE a.id=?1",
         [&account_id], |r| r.get(0)
-    ).optional().map_err(|_| "Could not inspect account.")?.flatten();
+    ).optional().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not inspect account.")?.flatten();
     let profile: Option<String> = conn
         .query_row(
             "SELECT profile_path FROM cli_environments WHERE account_id=?1",
@@ -424,9 +424,9 @@ pub fn connectivity_remove_account(account_id: String, db: State<crate::Db>) -> 
             |r| r.get(0),
         )
         .optional()
-        .map_err(|_| "Could not inspect CLI profile.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not inspect CLI profile.")?;
     conn.execute("DELETE FROM provider_accounts WHERE id=?1", [&account_id])
-        .map_err(|_| "Could not remove account.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not remove account.")?;
     if let Some(path) = vault_locator {
         vault::remove(&path);
         let _ = conn.execute(
@@ -452,14 +452,14 @@ pub async fn connectivity_validate_api_account(
     db: State<'_, crate::Db>,
 ) -> R<Vec<String>> {
     let (provider, key) = {
-        let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+        let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
         let provider: String = conn
             .query_row(
                 "SELECT provider_id FROM provider_accounts WHERE id=?1 AND auth_kind='api_key'",
                 [&account_id],
                 |r| r.get(0),
             )
-            .map_err(|_| "API account not found.")?;
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "API account not found.")?;
         let key = load_api_credential(&conn, &account_id)?;
         (provider, key)
     };
@@ -467,42 +467,42 @@ pub async fn connectivity_validate_api_account(
         crate::providers::validate_api_key(&provider, &key)
     })
     .await
-    .map_err(|_| "Provider validation interrupted.")??;
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Provider validation interrupted.")??;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let tx = conn
         .unchecked_transaction()
-        .map_err(|_| "Could not update account models.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not update account models.")?;
     tx.execute(
         "DELETE FROM model_catalog WHERE account_id=?1",
         [&account_id],
     )
-    .map_err(|_| "Could not refresh model catalogue.")?;
+    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not refresh model catalogue.")?;
     for model in &models {
         tx.execute(
             "INSERT INTO model_catalog(account_id,model_id,display_name) VALUES(?1,?2,?2)",
             params![account_id, model],
         )
-        .map_err(|_| "Could not save model catalogue.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save model catalogue.")?;
     }
     tx.execute(
         "UPDATE provider_accounts SET status='connected',updated_at=unixepoch() WHERE id=?1",
         [&account_id],
     )
-    .map_err(|_| "Could not update account status.")?;
+    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not update account status.")?;
     tx.commit()
-        .map_err(|_| "Could not commit provider validation.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not commit provider validation.")?;
     Ok(models)
 }
 #[tauri::command]
 pub async fn connectivity_cli_status(account_id: String, db: State<'_, crate::Db>) -> R<bool> {
     let (runtime, profile) = {
-        let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+        let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
         conn.query_row(
             "SELECT runtime,profile_path FROM cli_environments WHERE account_id=?1",
             [&account_id],
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
         )
-        .map_err(|_| "CLI account not found.")?
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI account not found.")?
     };
     let profile_path = PathBuf::from(profile);
     let (provider, args, env_name) = match runtime.as_str() {
@@ -536,10 +536,10 @@ pub async fn connectivity_cli_status(account_id: String, db: State<'_, crate::Db
         }
         let mut child = command
             .spawn()
-            .map_err(|_| "Could not inspect CLI account.")?;
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not inspect CLI account.")?;
         let start = std::time::Instant::now();
         loop {
-            if let Some(status) = child.try_wait().map_err(|_| "CLI status unavailable.")? {
+            if let Some(status) = child.try_wait().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI status unavailable.")? {
                 return Ok(status.success());
             }
             if start.elapsed() > std::time::Duration::from_secs(8) {
@@ -551,8 +551,8 @@ pub async fn connectivity_cli_status(account_id: String, db: State<'_, crate::Db
         }
     })
     .await
-    .map_err(|_| "CLI status check interrupted.")??;
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI status check interrupted.")??;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     conn.execute(
         "UPDATE provider_accounts SET status=?1,updated_at=unixepoch() WHERE id=?2",
         params![
@@ -564,7 +564,7 @@ pub async fn connectivity_cli_status(account_id: String, db: State<'_, crate::Db
             account_id
         ],
     )
-    .map_err(|_| "Could not update CLI account status.")?;
+    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not update CLI account status.")?;
     Ok(authenticated)
 }
 #[tauri::command]
@@ -583,13 +583,13 @@ pub async fn connectivity_generate(
         return Err("Prompt is empty or exceeds the allowed size.".into());
     }
     let (provider, key, employee_context) = {
-        let guard = db.0.lock().map_err(|_| "Database unavailable.")?;
-        let conn = guard.unchecked_transaction().map_err(|_|"Could not verify execution context.")?;
+        let guard = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
+        let conn = guard.unchecked_transaction().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Could not verify execution context.")?;
         let provider:String=conn.query_row(
             "SELECT a.provider_id FROM provider_accounts a JOIN model_catalog m ON m.account_id=a.id
              WHERE a.id=?1 AND a.world_id=?2 AND a.status='connected' AND m.model_id=?3 AND m.enabled=1 AND EXISTS(SELECT 1 FROM palace_worlds w WHERE w.id=a.world_id AND w.archived=0)",
             params![account_id,world_id,model_id],|r|r.get(0)
-        ).map_err(|_| "Account, company scope, or approved model is unavailable.")?;
+        ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Account, company scope, or approved model is unavailable.")?;
         let context = if let Some(employee) = employee_id.as_ref() {
             let allowed: bool = conn
                 .query_row(
@@ -601,7 +601,7 @@ pub async fn connectivity_generate(
                     params![world_id, employee, account_id],
                     |r| r.get(0),
                 )
-                .map_err(|_| "Could not verify employee account permissions.")?;
+                .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not verify employee account permissions.")?;
             if !allowed {
                 return Err("This employee has not been granted access to this account.".into());
             }
@@ -609,7 +609,7 @@ pub async fn connectivity_generate(
                 let assigned:bool=conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM palace_work WHERE world_id=?1 AND id=?2 AND state='ready' AND (owner=?3 OR contributor=?3))",
                     params![world_id,work,employee],|r|r.get(0)
-                ).map_err(|_| "Could not verify work assignment.")?;
+                ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not verify work assignment.")?;
                 if !assigned {
                     return Err(
                         "Employee must own or contribute to ready work before execution.".into(),
@@ -624,7 +624,7 @@ pub async fn connectivity_generate(
             String::new()
         };
         let key = load_api_credential(&conn, &account_id)?;
-        conn.commit().map_err(|_|"Could not confirm execution context.")?;
+        conn.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Could not confirm execution context.")?;
         (provider, key, context)
     };
     let system = format!("{}\n{}", system, employee_context);
@@ -632,7 +632,7 @@ pub async fn connectivity_generate(
         crate::providers::generate_with_key(&provider, &key, &model_id, &system, &prompt)
     })
     .await
-    .map_err(|_| "Provider execution interrupted.")?
+    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Provider execution interrupted.")?
 }
 #[cfg(test)]
 mod tests {
@@ -710,7 +710,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
     }
 
     #[cfg(windows)]
@@ -767,11 +767,11 @@ struct ExecutionProcess {
 
 impl ExecutionProcess {
     fn cancel(&mut self, stop: impl FnOnce(&mut Child) -> R<()>) -> R<()> {
-        if self.cancelled || self.child.try_wait().map_err(|_| "Agent process status unavailable.")?.is_some() {
+        if self.cancelled || self.child.try_wait().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Agent process status unavailable.")?.is_some() {
             return Err("This execution has already stopped. Refresh its history for the result.".into());
         }
         stop(&mut self.child)?;
-        self.child.wait().map_err(|_| "Could not confirm that the agent stopped.")?;
+        self.child.wait().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not confirm that the agent stopped.")?;
         self.cancelled = true;
         Ok(())
     }
@@ -805,7 +805,7 @@ fn terminate_execution_tree(child: &mut Child) -> R<()> {
         .args(["/PID", &child.id().to_string(), "/T", "/F"])
         .creation_flags(0x08000000)
         .status()
-        .map_err(|_| "Could not signal the agent process.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not signal the agent process.")?;
     if status.success() {
         Ok(())
     } else {
@@ -821,7 +821,7 @@ pub fn connectivity_grant_employee_account(
     make_default: bool,
     db: State<crate::Db>,
 ) -> R<()> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let valid: bool = conn
         .query_row(
             "SELECT EXISTS(
@@ -833,7 +833,7 @@ pub fn connectivity_grant_employee_account(
             params![world_id, employee_id, account_id],
             |r| r.get(0),
         )
-        .map_err(|_| "Could not validate employee account access.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not validate employee account access.")?;
     if !valid {
         return Err(
             "Employee and connected account must belong to the same active company.".into(),
@@ -841,22 +841,22 @@ pub fn connectivity_grant_employee_account(
     }
     let tx = conn
         .unchecked_transaction()
-        .map_err(|_| "Could not update employee account access.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not update employee account access.")?;
     if make_default {
         tx.execute(
             "UPDATE employee_account_grants SET is_default=0 WHERE world_id=?1 AND employee_id=?2",
             params![world_id, employee_id],
         )
-        .map_err(|_| "Could not clear the previous default account.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not clear the previous default account.")?;
     }
     tx.execute(
         "INSERT INTO employee_account_grants(world_id,employee_id,account_id,can_use,is_default)
          VALUES(?1,?2,?3,1,?4)
          ON CONFLICT(world_id,employee_id,account_id) DO UPDATE SET can_use=1,is_default=excluded.is_default",
         params![world_id,employee_id,account_id,if make_default {1} else {0}]
-    ).map_err(|_| "Could not grant employee access to this account.")?;
+    ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not grant employee access to this account.")?;
     tx.commit()
-        .map_err(|_| "Could not save employee account permissions.".into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save employee account permissions.".into())
 }
 
 #[tauri::command]
@@ -865,7 +865,7 @@ pub fn connectivity_employee_accounts(
     employee_id: String,
     db: State<crate::Db>,
 ) -> R<Vec<EmployeeAccount>> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let mut stmt = conn
         .prepare(
             "SELECT a.id,a.provider_id,a.label,c.runtime,a.status,g.is_default
@@ -875,7 +875,7 @@ pub fn connectivity_employee_accounts(
          WHERE g.world_id=?1 AND g.employee_id=?2 AND g.can_use=1
          ORDER BY g.is_default DESC,a.provider_id,a.created_at",
         )
-        .map_err(|_| "Could not load employee accounts.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load employee accounts.")?;
     let rows = stmt
         .query_map(params![world_id, employee_id], |r| {
             Ok(EmployeeAccount {
@@ -887,9 +887,9 @@ pub fn connectivity_employee_accounts(
                 is_default: r.get::<_, i64>(5)? == 1,
             })
         })
-        .map_err(|_| "Could not load employee accounts.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load employee accounts.")?;
     rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|_| "Could not read employee accounts.".into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not read employee accounts.".into())
 }
 
 #[derive(Default)]
@@ -989,7 +989,7 @@ pub async fn connectivity_run_cli(
             let employee = employee_id
                 .as_ref()
                 .ok_or("Choose an account for Director executions.")?;
-            let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+            let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
             conn.query_row(
                 "SELECT a.id FROM employee_account_grants g
                  JOIN provider_accounts a ON a.world_id=g.world_id AND a.id=g.account_id
@@ -999,7 +999,7 @@ pub async fn connectivity_run_cli(
                 params![world_id, employee],
                 |r| r.get::<_, String>(0),
             )
-            .map_err(|_| {
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| {
                 "Employee has no connected default CLI account. Assign one in Connectivity Centre."
             })?
         }
@@ -1012,14 +1012,14 @@ pub async fn connectivity_run_cli(
     }
     let cwd = PathBuf::from(&working_directory)
         .canonicalize()
-        .map_err(|_| "Working directory does not exist or cannot be accessed.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Working directory does not exist or cannot be accessed.")?;
     if !cwd.is_dir() {
         return Err("Working directory must be a folder.".into());
     }
     let execution_id = uuid::Uuid::new_v4().to_string();
     let (runtime, profile, employee_context, skills) = {
-        let guard = db.0.lock().map_err(|_| "Database unavailable.")?;
-        let conn = guard.unchecked_transaction().map_err(|_|"Could not verify execution context.")?;
+        let guard = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
+        let conn = guard.unchecked_transaction().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Could not verify execution context.")?;
         let (runtime, profile, status): (String, String, String) = conn
             .query_row(
                 "SELECT c.runtime,c.profile_path,a.status FROM cli_environments c
@@ -1028,7 +1028,7 @@ pub async fn connectivity_run_cli(
                 params![account_id, world_id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
-            .map_err(|_| "CLI account is not registered in this company.")?;
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI account is not registered in this company.")?;
         if status != "connected" {
             return Err("Sign in to this isolated account before running work.".into());
         }
@@ -1043,7 +1043,7 @@ pub async fn connectivity_run_cli(
                     params![world_id, employee, account_id],
                     |r| r.get(0),
                 )
-                .map_err(|_| "Could not verify employee account permissions.")?;
+                .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not verify employee account permissions.")?;
             if !allowed {
                 return Err("This employee has not been granted access to this account.".into());
             }
@@ -1051,7 +1051,7 @@ pub async fn connectivity_run_cli(
                 let assigned:bool=conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM palace_work WHERE world_id=?1 AND id=?2 AND state='ready' AND (owner=?3 OR contributor=?3))",
                     params![world_id,work,employee],|r|r.get(0)
-                ).map_err(|_| "Could not verify work assignment.")?;
+                ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not verify work assignment.")?;
                 if !assigned {
                     return Err(
                         "Employee must own or contribute to ready work before execution.".into(),
@@ -1070,16 +1070,16 @@ pub async fn connectivity_run_cli(
             "INSERT INTO connectivity_executions(id,world_id,account_id,employee_id,work_id,runtime,working_directory,permission_mode,status)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'running')",
             params![execution_id,world_id,account_id,employee_id,work_id,runtime,cwd.to_string_lossy(),permission_mode]
-        ).map_err(|_| "Could not create execution record.")?;
+        ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not create execution record.")?;
         if let Some(work) = work_id.as_ref() {
             let n = conn.execute(
                 "INSERT INTO execution_assignment_context(execution_id,world_id,work_id,project_id,work_revision,title,criteria)
                  SELECT ?1,world_id,id,project_id,revision,title,criteria FROM palace_work WHERE world_id=?2 AND id=?3 AND state='ready'",
                 params![execution_id,world_id,work]
-            ).map_err(|_| "Could not save the assignment revision for this execution.")?;
+            ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save the assignment revision for this execution.")?;
             if n != 1 { return Err("Assignment is no longer available.".into()); }
         }
-        conn.commit().map_err(|_|"Could not reserve execution.")?;
+        conn.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Could not reserve execution.")?;
         (runtime, profile, context, skills)
     };
     let run_id = execution_id.clone();
@@ -1183,7 +1183,7 @@ pub async fn connectivity_run_cli(
             world_id: execution_world,
             process: Mutex::new(ExecutionProcess { child, cancelled: false }),
         });
-        RUNNING_EXECUTIONS.lock().map_err(|_| "Execution registry unavailable.")?
+        RUNNING_EXECUTIONS.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Execution registry unavailable.")?
             .insert(run_id.clone(), Arc::clone(&running));
         let _registration = RegisteredExecution(&run_id);
 
@@ -1200,8 +1200,8 @@ pub async fn connectivity_run_cli(
         let start = std::time::Instant::now();
         let (status, cancelled, timed_out) = loop {
             {
-                let mut process = running.process.lock().map_err(|_| "Agent process unavailable.")?;
-                if let Some(status) = process.child.try_wait().map_err(|_| "Agent process status unavailable.")? {
+                let mut process = running.process.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Agent process unavailable.")?;
+                if let Some(status) = process.child.try_wait().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Agent process status unavailable.")? {
                     break (status, process.cancelled, false);
                 }
                 if start.elapsed() > std::time::Duration::from_secs(30 * 60) {
@@ -1211,7 +1211,7 @@ pub async fn connectivity_run_cli(
                     }
                     #[cfg(not(windows))]
                     let _ = process.child.kill();
-                    break (process.child.wait().map_err(|_| "Could not stop timed-out agent.")?, false, true);
+                    break (process.child.wait().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not stop timed-out agent.")?, false, true);
                 }
             }
             std::thread::sleep(std::time::Duration::from_millis(150));
@@ -1312,16 +1312,16 @@ pub async fn connectivity_run_cli(
     final_result.runtime = Some(record_runtime);
     final_result.working_directory = Some(record_cwd);
     final_result.permission_mode = Some(record_permission);
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     conn.execute(
         "UPDATE connectivity_executions SET status=?1,finished_at=unixepoch(),exit_code=?2,output=?3,error=?4,process_id=NULL,output_bytes=length(CAST(?3 AS BLOB)),output_truncated=?6,error_truncated=?7 WHERE id=?5",
         params![final_result.status,final_result.exit_code,final_result.output,final_result.error,execution_id,final_result.output_truncated,final_result.error_truncated]
-    ).map_err(|_| "Could not save execution result.")?;
+    ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save execution result.")?;
     (final_result.started_at, final_result.finished_at) = conn.query_row(
         "SELECT started_at, finished_at FROM connectivity_executions WHERE id=?1",
         [execution_id],
         |row| Ok((row.get(0)?, row.get(1)?)),
-    ).map_err(|_| "Could not read execution timestamps.")?;
+    ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not read execution timestamps.")?;
     Ok(final_result)
 }
 
@@ -1329,13 +1329,13 @@ pub async fn connectivity_run_cli(
 pub async fn connectivity_cancel_cli_execution(world_id: String, execution_id: String) -> R<()> {
     #[cfg(windows)]
     {
-        let running = RUNNING_EXECUTIONS.lock().map_err(|_| "Execution registry unavailable.")?
+        let running = RUNNING_EXECUTIONS.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Execution registry unavailable.")?
             .get(&execution_id).filter(|execution| execution.world_id == world_id).cloned()
             .ok_or("No live process is available for this execution. Refresh its status and try again if it is still starting.")?;
         tauri::async_runtime::spawn_blocking(move || {
-            running.process.lock().map_err(|_| "Agent process unavailable.")?
+            running.process.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Agent process unavailable.")?
                 .cancel(terminate_execution_tree)
-        }).await.map_err(|_| "Cancellation worker unavailable.")?
+        }).await.inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Cancellation worker unavailable.")?
     }
     #[cfg(not(windows))]
     {
@@ -1350,14 +1350,14 @@ pub fn connectivity_execution_output(
     execution_id: String,
     db: State<crate::Db>,
 ) -> R<CliExecution> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     conn.query_row(
         "SELECT id,account_id,employee_id,work_id,runtime,working_directory,permission_mode,status,exit_code,output,error,started_at,finished_at,output_truncated,error_truncated FROM connectivity_executions WHERE id=?1 AND world_id=?2",
         params![execution_id, world_id], |r| Ok(CliExecution {
             id:r.get(0)?, account_id:r.get(1)?, employee_id:r.get(2)?, work_id:r.get(3)?, runtime:r.get(4)?,
             working_directory:r.get(5)?, permission_mode:r.get(6)?, status:r.get(7)?, exit_code:r.get(8)?, output:r.get(9)?, error:r.get(10)?, started_at:r.get(11)?, finished_at:r.get(12)?,output_truncated:r.get(13)?,error_truncated:r.get(14)?
         })
-    ).map_err(|_| "Execution was not found in this company.".into())
+    ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Execution was not found in this company.".into())
 }
 
 #[tauri::command]
@@ -1367,9 +1367,9 @@ pub fn connectivity_execution_history(
     include_output: Option<bool>,
     db: State<crate::Db>,
 ) -> R<Vec<CliExecution>> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let mut stmt=conn.prepare("SELECT id,account_id,employee_id,work_id,runtime,working_directory,permission_mode,status,exit_code,CASE WHEN ?3 THEN output ELSE '' END,CASE WHEN ?3 THEN error END,started_at,finished_at,output_truncated,error_truncated FROM connectivity_executions WHERE world_id=?1 ORDER BY started_at DESC LIMIT ?2")
-        .map_err(|_| "Could not load execution history.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load execution history.")?;
     let rows = stmt
         .query_map(
             params![world_id, limit.unwrap_or(30).clamp(1, 100) as i64, include_output.unwrap_or(true)],
@@ -1393,9 +1393,9 @@ pub fn connectivity_execution_history(
                 })
             },
         )
-        .map_err(|_| "Could not load execution history.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load execution history.")?;
     rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|_| "Could not read execution history.".into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not read execution history.".into())
 }
 
 #[derive(Serialize)]
@@ -1437,22 +1437,22 @@ pub fn connectivity_save_employee_memory(
     if !valid_scope {
         return Err("Memory scope and linked project/work are inconsistent.".into());
     }
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let active:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM palace_employees e JOIN palace_worlds w ON w.id=e.world_id WHERE e.world_id=?1 AND e.id=?2 AND e.status='active' AND w.archived=0)",params![world_id,employee_id],|r|r.get(0))
-        .map_err(|_| "Could not validate employee.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not validate employee.")?;
     if !active {
         return Err("Memory can only be assigned to an active employee.".into());
     }
     if let Some(project) = project_id.as_ref() {
         let linked:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM palace_world_projects WHERE world_id=?1 AND project_id=?2)",params![world_id,project],|r|r.get(0))
-            .map_err(|_| "Could not validate project scope.")?;
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not validate project scope.")?;
         if !linked {
             return Err("Project is not connected to this company.".into());
         }
     }
     if let Some(work) = work_id.as_ref() {
         let linked:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM palace_work WHERE world_id=?1 AND id=?2 AND (owner=?3 OR contributor=?3))",params![world_id,work,employee_id],|r|r.get(0))
-            .map_err(|_| "Could not validate work scope.")?;
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not validate work scope.")?;
         if !linked {
             return Err("Employee is not assigned to this work.".into());
         }
@@ -1460,7 +1460,7 @@ pub fn connectivity_save_employee_memory(
     let id = uuid::Uuid::new_v4().to_string();
     conn.execute("INSERT INTO employee_memory(id,world_id,employee_id,scope,project_id,work_id,title,content) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
         params![id,world_id,employee_id,scope,project_id,work_id,title.trim(),content.trim()])
-        .map_err(|_| "Could not save employee memory.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save employee memory.")?;
     Ok(id)
 }
 
@@ -1473,13 +1473,13 @@ pub fn connectivity_employee_memory(
     include_archived: Option<bool>,
     db: State<crate::Db>,
 ) -> R<Vec<EmployeeMemory>> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let mut stmt=conn.prepare(
         "SELECT id,scope,project_id,work_id,title,content,revision,updated_at FROM employee_memory
          WHERE world_id=?1 AND employee_id=?2 AND (?5=1 OR status='active')
          AND (scope='employee' OR (scope='project' AND project_id=?3) OR (scope='work' AND work_id=?4))
          ORDER BY CASE scope WHEN 'employee' THEN 0 WHEN 'project' THEN 1 ELSE 2 END,updated_at DESC"
-    ).map_err(|_| "Could not load employee memory.")?;
+    ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load employee memory.")?;
     let rows = stmt
         .query_map(
             params![
@@ -1506,9 +1506,9 @@ pub fn connectivity_employee_memory(
                 })
             },
         )
-        .map_err(|_| "Could not load employee memory.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load employee memory.")?;
     rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|_| "Could not read employee memory.".into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not read employee memory.".into())
 }
 
 #[tauri::command]
@@ -1518,9 +1518,9 @@ pub fn connectivity_archive_employee_memory(
     memory_id: String,
     db: State<crate::Db>,
 ) -> R<()> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let changed=conn.execute("UPDATE employee_memory SET status='archived',revision=revision+1,updated_at=unixepoch() WHERE id=?1 AND world_id=?2 AND employee_id=?3 AND status='active'",
-        params![memory_id,world_id,employee_id]).map_err(|_| "Could not archive employee memory.")?;
+        params![memory_id,world_id,employee_id]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not archive employee memory.")?;
     if changed == 0 {
         return Err("Active memory entry was not found.".into());
     }
@@ -1537,7 +1537,7 @@ pub(crate) fn build_employee_context(
     let (name,role,mission,instructions,department):(String,String,String,String,String)=conn.query_row(
         "SELECT name,role,mission,instructions,department_id FROM palace_employees WHERE world_id=?1 AND id=?2 AND status='active'",
         params![world_id,employee_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))
-    ).map_err(|_| "Employee is not active in this company.")?;
+    ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Employee is not active in this company.")?;
     let mut context=format!("You are an AI Company employee.\nName: {name}\nSpecialisation: {role}\nMission: {mission}\nOperating instructions: {instructions}\nFollow these role boundaries. Do not claim actions you did not perform.\n");
     context.push_str(&crate::operating_instructions::context(conn, world_id, &department)?);
     let mut project_id = None;
@@ -1551,7 +1551,7 @@ pub(crate) fn build_employee_context(
         "SELECT scope,title,content FROM employee_memory WHERE world_id=?1 AND employee_id=?2 AND status='active'
          AND (scope='employee' OR (scope='project' AND project_id=?3) OR (scope='work' AND work_id=?4))
          ORDER BY CASE scope WHEN 'employee' THEN 0 WHEN 'project' THEN 1 ELSE 2 END,updated_at DESC LIMIT 20"
-    ).map_err(|_| "Could not load employee memory context.")?;
+    ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load employee memory context.")?;
     let rows = stmt
         .query_map(params![world_id, employee_id, project_id, work_id], |r| {
             Ok((
@@ -1560,11 +1560,11 @@ pub(crate) fn build_employee_context(
                 r.get::<_, String>(2)?,
             ))
         })
-        .map_err(|_| "Could not load employee memory context.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load employee memory context.")?;
     let max_memory = 24_000.min(31_850usize.saturating_sub(context.len()));
     let mut size = 0usize;
     for row in rows {
-        let (scope, title, content) = row.map_err(|_| "Could not read employee memory context.")?;
+        let (scope, title, content) = row.inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not read employee memory context.")?;
         let entry = format!("\n[{scope} memory] {title}: {content}\n");
         if size + entry.len() > max_memory {
             break;
@@ -1599,7 +1599,7 @@ mod connectivity_backend_tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         let accepts_cancelled: bool = conn.execute(
             "INSERT INTO connectivity_executions(id,world_id,account_id,runtime,working_directory,permission_mode,status) VALUES('cancelled-test','w','a','codex','C:/workspace','read_only','cancelled')", [],
         ).is_ok();
@@ -1736,11 +1736,11 @@ pub fn connectivity_revoke_employee_account(
     account_id: String,
     db: State<crate::Db>,
 ) -> R<()> {
-    let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     let changed=conn.execute(
         "DELETE FROM employee_account_grants WHERE world_id=?1 AND employee_id=?2 AND account_id=?3",
         params![world_id,employee_id,account_id]
-    ).map_err(|_| "Could not revoke employee account access.")?;
+    ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not revoke employee account access.")?;
     if changed == 0 {
         return Err("Employee account grant was not found.".into());
     }

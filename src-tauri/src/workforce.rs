@@ -43,6 +43,7 @@ pub struct Employee {
 pub struct Roster {
     departments: Vec<Department>,
     employees: Vec<Employee>,
+    heads: Vec<(String, String)>,
 }
 
 #[derive(Serialize)]
@@ -94,7 +95,7 @@ fn get_department(c: &Connection, world: &str, id: &str) -> Result<Department, S
         department,
     )
     .optional()
-    .map_err(|_| DB_ERROR)?
+    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?
     .ok_or_else(|| "Department not found in this world.".into())
 }
 
@@ -105,7 +106,7 @@ fn get_employee(c: &Connection, world: &str, id: &str) -> Result<Employee, Strin
         employee,
     )
     .optional()
-    .map_err(|_| DB_ERROR)?
+    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?
     .ok_or_else(|| "Employee not found in this world.".into())
 }
 
@@ -117,7 +118,7 @@ fn check_world(c: &Connection, world: &str, editing: bool) -> Result<(), String>
             |r| r.get(0),
         )
         .optional()
-        .map_err(|_| DB_ERROR)?
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?
         .ok_or("World not found.")?;
     if editing && archived {
         return Err("Restore this world before changing its workforce.".into());
@@ -135,7 +136,7 @@ fn live_department(c: &Connection, world: &str, id: &str) -> Result<(), String> 
 fn checked_id(id: &str) -> Result<String, String> {
     Uuid::parse_str(id)
         .map(|v| v.to_string())
-        .map_err(|_| "Invalid workforce ID.".into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Invalid workforce ID.".into())
 }
 
 fn label(value: &str) -> Result<String, String> {
@@ -175,9 +176,9 @@ impl Profile {
 }
 
 fn roster(c: &Connection, world: &str) -> Result<Roster, String> {
-    let tx = c.unchecked_transaction().map_err(|_| DB_ERROR)?;
+    let tx = c.unchecked_transaction().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     let result = roster_in_transaction(&tx, world)?;
-    tx.commit().map_err(|_| DB_ERROR)?;
+    tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     Ok(result)
 }
 
@@ -192,12 +193,17 @@ fn roster_in_transaction(tx: &Connection, world: &str) -> Result<Roster, String>
         let employees = e
             .query_map([world], employee)?
             .collect::<rusqlite::Result<_>>()?;
+        let mut h = tx.prepare("SELECT h.department_id,h.employee_id FROM department_heads h JOIN palace_employees e ON e.world_id=h.world_id AND e.id=h.employee_id AND e.department_id=h.department_id AND e.status<>'retired' WHERE h.world_id=?1")?;
+        let heads = h
+            .query_map([world], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(Roster {
             departments,
             employees,
+            heads,
         })
     };
-    read().map_err(|_| DB_ERROR.into())
+    read().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR.into())
 }
 
 fn create_department(
@@ -208,10 +214,10 @@ fn create_department(
 ) -> Result<Department, String> {
     let id = checked_id(id)?;
     let name = label(name)?;
-    let tx = c.unchecked_transaction().map_err(|_| DB_ERROR)?;
+    let tx = c.unchecked_transaction().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     check_world(&tx, world, true)?;
     let first: Option<String> = tx.query_row("SELECT name FROM palace_department_revisions WHERE world_id=?1 AND id=?2 AND revision=1",
-        params![world,id],|r| r.get(0)).optional().map_err(|_| DB_ERROR)?;
+        params![world,id],|r| r.get(0)).optional().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     if let Some(existing) = first {
         if existing != name {
             return Err(CONFLICT.into());
@@ -222,16 +228,16 @@ fn create_department(
             "INSERT INTO palace_departments(world_id,id,name) VALUES(?1,?2,?3)",
             params![world, id, name],
         )
-        .map_err(|_| DB_ERROR)?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     }
     let result = get_department(&tx, world, &id)?;
-    tx.commit().map_err(|_| DB_ERROR)?;
+    tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     Ok(result)
 }
 
 fn check_department_name(c: &Connection, world: &str, id: &str, name: &str) -> Result<(), String> {
     let used: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM palace_departments WHERE world_id=?1 AND id<>?2 AND name=?3 COLLATE NOCASE AND archived=0)",
-        params![world,id,name],|r| r.get(0)).map_err(|_| DB_ERROR)?;
+        params![world,id,name],|r| r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     if used {
         return Err("An active department already has that name.".into());
     }
@@ -247,7 +253,7 @@ fn configure_department(
     archived: bool,
 ) -> Result<Department, String> {
     let name = label(name)?;
-    let tx = c.unchecked_transaction().map_err(|_| DB_ERROR)?;
+    let tx = c.unchecked_transaction().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     check_world(&tx, world, true)?;
     let current = get_department(&tx, world, id)?;
     if current.revision != revision {
@@ -255,7 +261,7 @@ fn configure_department(
     }
     if archived {
         let members: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM palace_employees WHERE world_id=?1 AND department_id=?2 AND status<>'retired')",
-            params![world,id],|r| r.get(0)).map_err(|_| DB_ERROR)?;
+            params![world,id],|r| r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
         if members {
             return Err(
                 "Transfer or retire this department’s employees before archiving it.".into(),
@@ -266,10 +272,10 @@ fn configure_department(
     }
     if current.name != name || current.archived != archived {
         tx.execute("UPDATE palace_departments SET name=?3,archived=?4,revision=revision+1 WHERE world_id=?1 AND id=?2 AND revision=?5",
-            params![world,id,name,archived,revision]).map_err(|_| DB_ERROR)?;
+            params![world,id,name,archived,revision]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     }
     let result = get_department(&tx, world, id)?;
-    tx.commit().map_err(|_| DB_ERROR)?;
+    tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     Ok(result)
 }
 
@@ -282,11 +288,11 @@ fn save(
 ) -> Result<Employee, String> {
     let id = checked_id(id)?;
     let p = profile.validated()?;
-    let tx = c.unchecked_transaction().map_err(|_| DB_ERROR)?;
+    let tx = c.unchecked_transaction().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     check_world(&tx, world, true)?;
     if revision == 0 {
         let first = tx.query_row(&format!("SELECT {EMPLOYEE_FIELDS} FROM palace_employee_revisions WHERE world_id=?1 AND id=?2 AND revision=1"),
-            params![world,id],employee).optional().map_err(|_| DB_ERROR)?;
+            params![world,id],employee).optional().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
         if let Some(existing) = first {
             if existing.profile != p {
                 return Err(CONFLICT.into());
@@ -295,7 +301,7 @@ fn save(
             live_department(&tx, world, &p.department_id)?;
             tx.execute("INSERT INTO palace_employees(world_id,id,name,role,department_id,mission,instructions,capacity,reason)
                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'Hired on probation')",
-                params![world,id,p.name,p.role,p.department_id,p.mission,p.instructions,p.capacity]).map_err(|_| DB_ERROR)?;
+                params![world,id,p.name,p.role,p.department_id,p.mission,p.instructions,p.capacity]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
         }
     } else {
         let current = get_employee(&tx, world, &id)?;
@@ -309,11 +315,11 @@ fn save(
         if current.profile != p {
             tx.execute("UPDATE palace_employees SET name=?3,role=?4,department_id=?5,mission=?6,instructions=?7,capacity=?8,
                 reason='Profile edited',revision=revision+1 WHERE world_id=?1 AND id=?2 AND revision=?9",
-                params![world,id,p.name,p.role,p.department_id,p.mission,p.instructions,p.capacity,revision]).map_err(|_| DB_ERROR)?;
+                params![world,id,p.name,p.role,p.department_id,p.mission,p.instructions,p.capacity,revision]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
         }
     }
     let result = get_employee(&tx, world, &id)?;
-    tx.commit().map_err(|_| DB_ERROR)?;
+    tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     Ok(result)
 }
 
@@ -329,7 +335,7 @@ fn transition(
     if reason.is_empty() {
         return Err("Record a reason for the employment change.".into());
     }
-    let tx = c.unchecked_transaction().map_err(|_| DB_ERROR)?;
+    let tx = c.unchecked_transaction().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     check_world(&tx, world, true)?;
     let current = get_employee(&tx, world, id)?;
     if current.revision != revision {
@@ -352,9 +358,9 @@ fn transition(
         live_department(&tx, world, &current.profile.department_id)?;
     }
     tx.execute("UPDATE palace_employees SET status=?3,reason=?4,revision=revision+1 WHERE world_id=?1 AND id=?2 AND revision=?5",
-        params![world,id,status,reason,revision]).map_err(|_| DB_ERROR)?;
+        params![world,id,status,reason,revision]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     let result = get_employee(&tx, world, id)?;
-    tx.commit().map_err(|_| DB_ERROR)?;
+    tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     Ok(result)
 }
 
@@ -364,7 +370,7 @@ fn employee_history(
     id: &str,
 ) -> Result<Vec<EmployeeRevision>, String> {
     get_employee(c, world, id)?;
-    let mut s = c.prepare(&format!("SELECT {EMPLOYEE_FIELDS},reason,recorded_at FROM palace_employee_revisions WHERE world_id=?1 AND id=?2 ORDER BY revision DESC")).map_err(|_| DB_ERROR)?;
+    let mut s = c.prepare(&format!("SELECT {EMPLOYEE_FIELDS},reason,recorded_at FROM palace_employee_revisions WHERE world_id=?1 AND id=?2 ORDER BY revision DESC")).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     let rows = s
         .query_map(params![world, id], |r| {
             Ok(EmployeeRevision {
@@ -373,9 +379,9 @@ fn employee_history(
                 recorded_at: r.get(10)?,
             })
         })
-        .map_err(|_| DB_ERROR)?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     rows.collect::<rusqlite::Result<_>>()
-        .map_err(|_| DB_ERROR.into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR.into())
 }
 
 fn department_history(
@@ -384,7 +390,7 @@ fn department_history(
     id: &str,
 ) -> Result<Vec<DepartmentRevision>, String> {
     get_department(c, world, id)?;
-    let mut s = c.prepare(&format!("SELECT {DEPARTMENT_FIELDS},recorded_at FROM palace_department_revisions WHERE world_id=?1 AND id=?2 ORDER BY revision DESC")).map_err(|_| DB_ERROR)?;
+    let mut s = c.prepare(&format!("SELECT {DEPARTMENT_FIELDS},recorded_at FROM palace_department_revisions WHERE world_id=?1 AND id=?2 ORDER BY revision DESC")).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     let rows = s
         .query_map(params![world, id], |r| {
             Ok(DepartmentRevision {
@@ -392,9 +398,9 @@ fn department_history(
                 recorded_at: r.get(4)?,
             })
         })
-        .map_err(|_| DB_ERROR)?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     rows.collect::<rusqlite::Result<_>>()
-        .map_err(|_| DB_ERROR.into())
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR.into())
 }
 
 #[derive(Serialize)]
@@ -409,12 +415,12 @@ fn read_campus(
     world: &str,
     previous: Option<&str>,
 ) -> Result<Option<CampusSnapshot>, String> {
-    let tx = c.unchecked_transaction().map_err(|_| DB_ERROR)?;
+    let tx = c.unchecked_transaction().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     // Other connections advance data_version. This connection advances total_changes.
     // Running jobs may also cross the six-minute interruption threshold without a write.
     let external: i64 = tx
         .query_row("PRAGMA data_version", [], |r| r.get(0))
-        .map_err(|_| DB_ERROR)?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     let (changes, expired): (i64, i64) = tx
         .query_row(
             "SELECT total_changes(), count(*) FROM palace_local_runs
@@ -422,7 +428,7 @@ fn read_campus(
             [world],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
-        .map_err(|_| DB_ERROR)?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     let token = format!("{world}:{changes}:{external}:{expired}");
     let result = if previous == Some(&token) {
         None
@@ -433,7 +439,7 @@ fn read_campus(
             board: crate::palace_work::board(&tx, world)?,
         })
     };
-    tx.commit().map_err(|_| DB_ERROR)?;
+    tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     Ok(result)
 }
 
@@ -457,6 +463,27 @@ pub fn palace_create_department(
     db: State<Db>,
 ) -> Result<Department, String> {
     with(&db, |c| create_department(c, &world_id, &id, &name))
+}
+// A head must belong to the department and still work there; an empty id clears it.
+fn set_head(c: &Connection, world: &str, department: &str, employee: &str) -> Result<(), String> {
+    let tx = c.unchecked_transaction().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
+    check_world(&tx, world, true)?;
+    live_department(&tx, world, department)?;
+    if employee.is_empty() {
+        tx.execute("DELETE FROM department_heads WHERE world_id=?1 AND department_id=?2", params![world, department]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
+    } else {
+        let member = get_employee(&tx, world, employee)?;
+        if member.profile.department_id != department || member.status == "retired" {
+            return Err("Choose someone who works in this department.".into());
+        }
+        tx.execute("INSERT INTO department_heads(world_id,department_id,employee_id) VALUES(?1,?2,?3) ON CONFLICT(world_id,department_id) DO UPDATE SET employee_id=excluded.employee_id",
+            params![world, department, employee]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
+    }
+    tx.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR.into())
+}
+#[tauri::command]
+pub fn palace_set_department_head(world_id: String, department_id: String, employee_id: String, db: State<Db>) -> Result<(), String> {
+    with(&db, |c| set_head(c, &world_id, &department_id, &employee_id))
 }
 #[tauri::command]
 pub fn palace_configure_department(
@@ -524,6 +551,23 @@ mod tests {
         crate::palace::create(c, &world, "Studio", "").unwrap();
         create_department(c, &world, &department, "Engineering").unwrap();
         (world, department)
+    }
+
+    #[test]
+    fn heads_belong_to_their_department() {
+        let c = crate::db::memory();
+        let (world, dept) = setup(&c);
+        let other = id();
+        create_department(&c, &world, &other, "Design").unwrap();
+        let (mae, ian) = (id(), id());
+        save(&c, &world, &mae, 0, profile(&dept)).unwrap();
+        save(&c, &world, &ian, 0, profile(&other)).unwrap();
+        assert!(set_head(&c, &world, &dept, &ian).is_err(), "someone from another department");
+        set_head(&c, &world, &dept, &mae).unwrap();
+        assert_eq!(roster(&c, &world).unwrap().heads, vec![(dept.clone(), mae.clone())]);
+        transition(&c, &world, &mae, 1, "retired", "left").unwrap();
+        assert!(roster(&c, &world).unwrap().heads.is_empty(), "retired heads are not shown");
+        set_head(&c, &world, &dept, "").unwrap();
     }
 
     fn profile(department: &str) -> Profile {

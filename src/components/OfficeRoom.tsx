@@ -15,12 +15,12 @@ function Figure({person,working}:{person:Seat;working:boolean}){
  const look=employeeLook(person.id);
  return <group rotation-y={Math.PI}>
  <Box p={[0,.46,-.14]} s={[.48,.08,.49]} c="#343c40"/><Box p={[0,.68,-.35]} s={[.46,.47,.08]} c="#4e575b"/><Box p={[0,.22,-.16]} s={[.09,.43,.09]} c="#303739"/>
- <group position={[0,.16,-.14]}>{[0,1,2,3,4].map(i=><group key={i} rotation-y={i*Math.PI*.4}><Box p={[0,-.06,.12]} s={[.039,.045,.27]} c="#555e61" metal={.6}/><Oval p={[0,-.098,.23]} s={[.044,.044,.029]} c="#343a3c"/></group>)}</group><group position-z={-.13}><Avatar index={avatarFor(person.id)} pose="seated" fallback={<>
+ <group position={[0,.16,-.14]}>{[0,1,2,3,4].map(i=><group key={i} rotation-y={i*Math.PI*.4}><Box p={[0,-.06,.12]} s={[.039,.045,.27]} c="#555e61" metal={.6}/><Oval p={[0,-.098,.23]} s={[.044,.044,.029]} c="#343a3c"/></group>)}</group><group position-z={-.13}><Avatar index={avatarFor(person.id)} seed={look.seed} working={working} pose="seated" fallback={<>
  <group position-y={.565}><EmployeeUpperBody look={look} seated working={working}/></group>
  {[-1,1].map(k=><group key={k}><Oval p={[k*.12,.44,.185]} s={[.10,.105,.235]} c={look.trousers}/><Oval p={[k*.12,.255,.36]} s={[.078,.193,.086]} c={look.trousers}/><Oval p={[k*.12,.076,.41]} s={[.089,.064,.14]} c="#393635"/></group>)}</>}/></group>
  </group>
 }
-export function Room({room,people,board,onEnter,onPerson,onOpenBoard,onHire}:{onHire?:()=>void;onOpenBoard?:()=>void;room:DepartmentPlan;people:Seat[];board:Work[];onEnter:()=>void;onPerson:(id:string)=>void}){
+export function Room({room,people,board,onEnter,onPerson,onOpenBoard,onHire,headId}:{headId?:string;onHire?:()=>void;onOpenBoard?:()=>void;room:DepartmentPlan;people:Seat[];board:Work[];onEnter:()=>void;onPerson:(id:string)=>void}){
  const {width,name}=room;
  const [hovered,hover]=useState<string|null>(null);
  const [boardFocused,focusBoard]=useState(false);
@@ -56,7 +56,7 @@ export function Room({room,people,board,onEnter,onPerson,onOpenBoard,onHire}:{on
    <Print lines={[p.name,p.role,"View employee  ↗"]} w={1.62} h={.48} y={1.77} z={.27} bg="#254342"/>
  </group>}
  <mesh {...kit} dispose={null} castShadow receiveShadow/>
- <Print lines={p?[p.name,p.role,a!.label,a!.task||"",job?.deliveries[0]?.content.split("\n").find(t=>t.trim())?.slice(0,64)??""]:[onHire?"Station available · click to hire":"Station available"]} w={.70} h={.37} y={1.05} z={-.46}/>
+ <Print lines={p?[p.name+(p.id===headId?"  ★ Head":""),p.role,a!.label,a!.task||"",job?.deliveries[0]?.content.split("\n").find(t=>t.trim())?.slice(0,64)??""]:[onHire?"Station available · click to hire":"Station available"]} w={.70} h={.37} y={1.05} z={-.46}/>
  {p&&!(a?.label==="Awaiting review"&&jobs.some(w=>w.owner===p.id&&w.state==="review"))&&<group position-z={.19}><Figure person={p} working={!!a?.working}/></group>}</group>})}
  <Box p={[0,3.32,0]} s={[width,.13,6.25]} c="#bcb5a6"/><Box p={[0,3.22,-.5]} s={[width*.65,.04,.13]} c="#fff2cf" glow/>
  </group>

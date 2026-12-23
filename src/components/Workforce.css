@@ -37,3 +37,5 @@
 .give-work,.quick-hire fieldset{display:grid;gap:10px}
 .give-work-panel{border:2px solid var(--accent,#cfac73);border-radius:10px;padding:14px}
 .quick-hire{margin-bottom:14px}.quick-hire-start{display:flex;gap:8px;align-items:center}
+.work-badge{margin-left:6px;min-width:18px;padding:0 5px;border-radius:9px;background:#cfac73;color:#1b1b1b;font-size:12px;font-weight:700;line-height:18px;text-align:center}
+.work-finished{border-left:4px solid #cfac73}

@@ -27,7 +27,7 @@ pub(super) fn load(c: &Connection, w: &str, p: &str) -> R<Option<Plan>> {
         .map_err(db_error)?;
     row.map(|(revision, id, data)| {
         let (contract, stages): (Contract, Vec<StageSpec>) =
-            serde_json::from_str(&data).map_err(|_| "Cannot read the saved plan.")?;
+            serde_json::from_str(&data).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Cannot read the saved plan.")?;
         if contract.project != p {
             return Err("Project mismatch.".into());
         }
@@ -88,7 +88,7 @@ pub(super) fn save(
         stage_owner(&tx, w, &stage.department_id, &stage.owner)?;
     }
     // No capacity reservation or project permissions granted. Recheck both at delegation.
-    let data = serde_json::to_string(&(&contract, stages)).map_err(|_| "Invalid plan.")?;
+    let data = serde_json::to_string(&(&contract, stages)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Invalid plan.")?;
     tx.execute(
         "INSERT OR REPLACE INTO project_plans(world,project,request,draft) VALUES(?,?,?,?)",
         params![w, p, id, data],

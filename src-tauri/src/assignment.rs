@@ -59,7 +59,7 @@ pub(super) fn validate_details(c: &Connection, w: &str, id: &str, details: &Deta
 
 pub(super) fn record(c: &Connection, w: &str, id: &str, details: &Details) -> R<()> {
     validate_details(c, w, id, details)?;
-    let serialized = serde_json::to_string(details).map_err(|_| "Invalid assignment details.")?;
+    let serialized = serde_json::to_string(details).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Invalid assignment details.")?;
     let inserted=c.execute("INSERT INTO palace_contract_revisions(world_id,work_id,revision,title,criteria,details)
         SELECT world_id,id,revision,title,criteria,?3 FROM palace_work WHERE world_id=?1 AND id=?2",
         params![w,id,serialized]).map_err(db_error)?;
@@ -162,7 +162,7 @@ pub(crate) fn worker_context(
     let (project,title,criteria,owner,other,current):(String,String,String,String,Option<String>,i64)=c.query_row(
         "SELECT project_id,title,criteria,owner,contributor,revision FROM palace_work WHERE world_id=?1 AND id=?2 AND state='ready' AND (owner=?3 OR contributor=?3)",
         params![w,id,employee],|r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))
-    ).map_err(|_|"Work assignment is no longer available.")?;
+    ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Work assignment is no longer available.")?;
     if revision.is_some_and(|rev| rev != current) {
         return Err("This assignment changed. Refresh before starting.".into());
     }
@@ -206,7 +206,7 @@ pub(super) fn edit(
             params![w, id, revision],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
-        .map_err(|_| "Assignment changed or unavailable. Refresh before editing ready work.")?;
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Assignment changed or unavailable. Refresh before editing ready work.")?;
     validate_team(&tx, w, id, &project, &owner, other.as_deref())?;
     if tx.query_row("SELECT EXISTS(SELECT 1 FROM connectivity_executions WHERE world_id=?1 AND work_id=?2 AND status IN ('queued','running'))",
         params![w,id],|r|r.get::<_,bool>(0)).map_err(db_error)? {return Err("Finish the active run before editing this assignment.".into())}
