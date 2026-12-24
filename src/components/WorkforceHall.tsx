@@ -1,4 +1,5 @@
 import {countLabel} from "./countLabel";
+import {Realism,viewDpr} from "./Realism";
 import { CompanyNavigationContext, CompanySwitcher } from "./CompanySwitcher";
 import {Component,useContext,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {Canvas} from "@react-three/fiber";
@@ -151,9 +152,10 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
  {directory&&<LobbyDirectory floors={floors} level={level} roster={roster} board={board} projectCount={projectCount} travel={travel}
    close={()=>{openDirectory(false);viewport.current?.querySelector("canvas")?.focus({preventScroll:true});}}/>}
  {!lost&&hasWebGL()&&building!=="failed"?<Recovery><div ref={viewport} className="pal-viewport">
- <Canvas shadows="percentage" dpr={1} camera={{position:[0,6.42,32],fov:65,near:.08,far:250}} gl={{antialias:true,alpha:false}} onCreated={({gl})=>{gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true;gl.domElement.addEventListener("webglcontextlost",()=>lose(true),{once:true})}}>
- <color attach="background" args={["#b8d5d8"]}/><fog attach="fog" args={["#c2cfd6",70,260]}/><hemisphereLight args={["#d5e7fc","#8b8874",1.30]}/>
- <directionalLight position={[-24,35,22]} color="#ffe0b2" intensity={2.35} castShadow shadow-mapSize={[1536,1536]} shadow-camera-left={-36} shadow-camera-right={36} shadow-camera-top={40} shadow-camera-bottom={-40} shadow-normalBias={.025}/>
+ <Canvas shadows="percentage" dpr={viewDpr()} camera={{position:[0,6.42,32],fov:65,near:.08,far:250}} gl={{antialias:true,alpha:false}} onCreated={({gl})=>{gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true;gl.domElement.addEventListener("webglcontextlost",()=>lose(true),{once:true})}}>
+ <color attach="background" args={["#b8d5d8"]}/><fog attach="fog" args={["#c2cfd6",70,260]}/><hemisphereLight args={["#d5e7fc","#8b8874",.8]}/>
+ <directionalLight position={[-24,35,22]} color="#ffe0b2" intensity={2.35} castShadow shadow-mapSize={[3072,3072]} shadow-camera-left={-36} shadow-camera-right={36} shadow-camera-top={40} shadow-camera-bottom={-40} shadow-normalBias={.025}/>
+ <Realism/>
  <CampusGardens end={floors[0].end} onLake={()=>visit("lake")}/><CampusLandscape rooms={floors[0].rooms} end={floors[0].end}/>{sound&&<Ambience key={floor.end} sound={sound} end={floor.end}/>}
  <Headquarters name={company?.name??"Headquarters"} accent={company?.accent??"#cfac73"} floors={floors} onDirector={()=>visit("director")} onDirectory={openLobby} onLoad={setBuilding} onPlanner={setupRoom&&!archived?()=>configure(""):undefined} onReception={openReception}/>
  {floors.length>1&&<GalleryStructure floors={floors} level={level}/>}

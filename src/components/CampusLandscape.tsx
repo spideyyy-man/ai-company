@@ -10,6 +10,7 @@ import {Group,Mesh,MeshBasicMaterial,Object3D,PlaneGeometry,SRGBColorSpace,Textu
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import {useThree} from "@react-three/fiber";
 import {ShorelineKit,bankX} from "./ShorelineKit";
+import {grassSites,grassTufts} from "./forest";
 const shoreNames=["ShorelineGranite"];
 // "Rock Moss Set 01" (Poly Haven, CC0), simplified in Blender; see docs/campus/ASSET_SOURCES.md.
 const rockNames=["Rock1","Rock2","Rock3","Rock4","Rock5","Rock6"];
@@ -229,6 +230,8 @@ export function CampusLandscape({rooms,end}:{rooms:DepartmentPlan[];end:number})
  const landMaterial=useMemo(()=>photoMaterial("grass",{vertexColors:true,side:DoubleSide,roughness:1}),[]);useEffect(()=>()=>landMaterial.dispose(),[landMaterial]);
  // Kit pine heights: the Blender kit pine stands about 5.4 m at scale 1.
  const forest=useMemo(()=>[...land.userData.trees,...(kit?kitPineSites(end).map(([x,z,s])=>[x,z,5.4*s,true]):[])],[land,kit,end]);
+ const grass=useMemo(()=>grassTufts(grassSites(end,z=>bankX(z,end))),[end]);
+ useEffect(()=>()=>{grass.geometry.dispose();(grass.material as MeshStandardMaterial).dispose();grass.dispose()},[grass]);
  const length=12-end;
  return <>
  {shore instanceof Mesh&&<ShorelineKit source={shore} end={end}/>}
@@ -236,7 +239,8 @@ export function CampusLandscape({rooms,end}:{rooms:DepartmentPlan[];end:number})
  {cards&&<ForestCards cards={cards} trees={forest}/>}
  {kit?<CampusAssets kit={kit} end={end} cardPines={Boolean(cards)}/>:campusProps(end).map(prop=><Box key={prop.x+","+prop.z} p={[prop.x,prop.kind==="Bench"?.24:.49,prop.z]} s={[prop.halfX*2,prop.kind==="Bench"?.48:.98,prop.halfZ*2]} c="#776a53"/>)}
  <mesh geometry={land} material={landMaterial}/>
- <CampusSurface kind={0} x={0} y={-.08} z={(12+end)/2} w={160} h={200+length} color="#91a47d"/>
+ <primitive object={grass}/>
+ <CampusSurface kind={0} x={0} y={-.08} z={(12+end)/2} w={160} h={200+length} color="#748a5a"/>
  <CampusSurface kind={1} x={34} y={-.025} z={(end+11)/2} w={29} h={42-end} color="#548e89"/>
  <CampusSurface kind={2} x={0} y={.02} z={(12+end)/2} w={5} h={length} color="#d4c1a3"/>
  <group position={[0,2.37,22]} rotation-x={-Math.atan(.24)}><PhotoSlab kind="deck" p={[0,0,0]} s={[7,.13,20.57]} c="#a88b70"/>

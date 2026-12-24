@@ -57,8 +57,13 @@ void main() {
   float glint = pow(max(dot(reflection,sunlight),0.0),92.0) * (.34 + .66*detail);
   float shoal = noise(p*1.48) * (1.0-depth);
   vec3 transmitted = mix(shoreColor*(.82+.4*shoal),baseColor,depth);
-  vec3 reflected = mix(baseColor,daylight(reflection),.53+.16*detail);
-  vec3 water = mix(transmitted,reflected,fresnel) + vec3(.85,.69,.46)*glint*.36;
+  // The wooded far shore mirrors as a dark, ragged band below the sky.
+  float bearing = atan(reflection.z,reflection.x);
+  float skyline = .045 + .06*noise(vec2(bearing*9.0,2.0)) + .025*noise(vec2(bearing*41.0,7.0));
+  vec3 above = mix(vec3(.035,.075,.040),daylight(reflection),smoothstep(skyline-.012,skyline+.012,reflection.y));
+  vec3 reflected = mix(baseColor*.45,above,.74+.16*detail);
+  fresnel = .16 + .84*fresnel;
+  vec3 water = mix(transmitted*.55,reflected,fresnel) + vec3(.85,.69,.46)*glint*.36;
   float mist = smoothstep(31.0,135.0,length(cameraPosition-worldPoint));
   gl_FragColor = vec4(mix(water,skyColor,mist*.55),1.0);
   #include <tonemapping_fragment>

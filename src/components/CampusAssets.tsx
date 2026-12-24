@@ -3,6 +3,7 @@ import { useThree } from "@react-three/fiber";
 import { DoubleSide, Group, InstancedMesh, Mesh, MeshStandardMaterial, Object3D } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { campusProps } from "../scene/officeLayout";
+import { forestMaterial, reforest } from "./forest";
 
 const names = ["ValleyRidges", "Alder", "Pine", "Bench", "Bollard"] as const;
 const canopyNames = ["OpenAlder"] as const;
@@ -129,11 +130,14 @@ export function CampusAssets({ kit, end, cardPines = false }: { kit: Group; end:
       canopy?.dispose();
     };
   }, [gl, canopy, tree]);
+  const woods = useMemo(forestMaterial, []);
+  useEffect(() => () => woods.dispose(), [woods]);
   const world = useMemo(() => {
     const group = new Group();
     group.name = "Blender campus assets";
     const ridges = copyPart(kit, "ValleyRidges", 0, -.09, end * .34, 1, -.54, false);
     ridges.scale.z = Math.max(1, (55 - end) / 86);
+    reforest(ridges, woods);
     group.add(ridges);
     for (const [side, offsets] of [[-1, [12.5, 4.6, -6, -14, -23]], [1, [11, 7.5, -5, -16, -25]]] as const) {
       for (const [index, z] of offsets.entries()) {
@@ -153,7 +157,7 @@ export function CampusAssets({ kit, end, cardPines = false }: { kit: Group; end:
       group.add(copyPart(kit, prop.kind, prop.x, 0, prop.z, 1, prop.angle));
     }
     return group;
-  }, [kit, end, canopy, tree, cardPines]);
+  }, [kit, end, canopy, tree, cardPines, woods]);
   useEffect(() => {
     gl.shadowMap.needsUpdate = true;
     invalidate();
