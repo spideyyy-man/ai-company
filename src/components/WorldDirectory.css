@@ -31,8 +31,14 @@
 .world-inspection p {color:#c7d5d4;max-height:7em;overflow:auto;font-size:14px}
 .world-inspection button {justify-self:start;font-size:14px}
 @media(max-width:850px){
+  .world-directory:has(.world-atlas) .world-builder {position:static;width:auto}
   .world-content:has(.world-atlas) {grid-template-columns:minmax(0,1fr)}
   .world-atlas {height:clamp(270px,63vw,390px)}
   .world-atlas .atlas-flag {font-size:12px}
   .world-heading {gap:6px}
 }
+.world-atlas .atlas-add {background:#254342;border-style:dashed}
+.world-builder .company-create {margin:0;padding:0;border:0;background:none}
+.world-builder {border:2px solid #cfac73;border-radius:14px;background:#14252bfa;padding:16px;max-height:70vh;overflow:auto;width:min(460px,100%);justify-self:center}
+.world-directory:has(.world-atlas) {position:relative}
+.world-directory:has(.world-atlas) .world-builder {position:absolute;z-index:5;right:0;top:56px;width:min(400px,42%);box-sizing:border-box;box-shadow:0 18px 50px #000a}

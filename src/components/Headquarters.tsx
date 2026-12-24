@@ -44,11 +44,11 @@ function release(model:Group) {
 
 type Props={
  name:string; accent:string; floors:{rooms:DepartmentPlan[]}[];
- onDirector:()=>void; onDirectory:()=>void; onPlanner?:()=>void;
+ onDirector:()=>void; onDirectory:()=>void; onPlanner?:()=>void; onReception?:()=>void;
  onLoad:(state:"ready"|"failed")=>void;
 };
 
-export function Headquarters({name,accent,floors,onDirector,onDirectory,onLoad,onPlanner}:Props){
+export function Headquarters({name,accent,floors,onDirector,onDirectory,onLoad,onPlanner,onReception}:Props){
  const [model,setModel]=useState<Group>();
  const {gl}=useThree();
 
@@ -126,6 +126,13 @@ export function Headquarters({name,accent,floors,onDirector,onDirectory,onLoad,o
      <mesh position={[0,1.06,.04]} rotation-x={-.45}><boxGeometry args={[.72,.04,.5]}/><meshStandardMaterial color="#d0c0a1"/></mesh>
      <mesh rotation-x={-Math.PI/2} position-y={.012}><ringGeometry args={[.42,.5,48]}/><meshBasicMaterial color={accent} toneMapped={false}/></mesh>
      <Print lines={["Plan your office","+ Add a department  ↗"]} y={1.62} z={0} w={1.4} h={.38} bg="#254342"/>
+   </group>}
+   {onReception&&<group position={[-3.6,0,13]} rotation-y={.3} onClick={e=>{e.stopPropagation();onReception();}}>
+     {/* Reception stands by the entrance: company setup happens here. */}
+     <mesh position-y={.52} castShadow><boxGeometry args={[1.7,1.04,.6]}/><meshStandardMaterial color="#5b4a3a" roughness={.8}/></mesh>
+     <mesh position-y={1.07}><boxGeometry args={[1.86,.07,.74]}/><meshStandardMaterial color="#d0c0a1"/></mesh>
+     <mesh rotation-x={-Math.PI/2} position-y={.02}><ringGeometry args={[1.05,1.15,48]}/><meshBasicMaterial color={accent} toneMapped={false}/></mesh>
+     <Print lines={["Reception","Set up your company  ↗"]} y={1.75} z={0} w={1.9} h={.6} bg="#254342"/>
    </group>}
    <group onClick={e=>{e.stopPropagation();onDirectory();}}>
      <Print lines={[floors.length>1?"Directory   /   Lift":"Directory   /   Ground floor",...(directory.length?directory:["No departments yet"])]} x={4.9} y={1.85} z={5.333} w={3.34} h={1.46}/>

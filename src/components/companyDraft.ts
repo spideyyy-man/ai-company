@@ -1,3 +1,6 @@
+/** Companies whose Reception should open the first time you arrive. */
+export const awaitingSetup = new Set<string>();
+
 export const templates = [
   {id: "it_company", label: "IT company", departments: ["Project Management", "Frontend Development", "Backend Engineering", "Bug Fixes", "Quality Assurance", "DevOps"]},
   {id: "product_studio", label: "Product studio", departments: ["UI Design", "UX Research", "Backend Engineering", "Testing & QA"]},

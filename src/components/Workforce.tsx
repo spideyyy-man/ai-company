@@ -18,6 +18,7 @@ import {QuickHire} from "./QuickHire";
 import {roleCoverage} from "../hiringGuide";
 import { EmployeeSkills } from "./EmployeeSkills";
 import {Connections} from "./Connections";
+import {QuickConnect} from "./QuickConnect";
 import {CompanyAreas} from "./CompanyAreas";
 import { EmployeePolicy } from "./EmployeePolicy";
 import { EmployeeAccess } from "./EmployeeAccess";
@@ -158,7 +159,7 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
       {...{worldId,employees,board}} workId={runs?.workId} employeeId={runs?.employeeId} runId={runs?.runId}
       onWork={runLinks.work} onEmployee={runLinks.employee} onClearFilter={()=>navigate("Runs")}/>}
     {!roster&&!error&&<p role="status">Opening organisation…</p>}
-    {roster&&section==="3D world"&&<><div className="pw-bar"><label>View department<select aria-label="View department" value={origin?.id??""} onChange={e=>setHallDept(e.target.value)}><option value="">Whole company</option>{activeDepts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div><Suspense fallback={<p>Loading hall…</p>}><Hall setupRoom={roomSetup} heads={roster.heads??[]} projectCount={projectCount} archived={archived} giveWork={giveWork} quickHire={quickHire} renderDepartmentDesk={departmentId=><WorkDesk worldId={worldId} departmentId={departmentId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} desk={<WorkDesk worldId={worldId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} employees={employees} departments={activeDepts} dept={origin?.id??""} board={board} onDept={setHallDept} onSelect={id=>{select(id,true);sectionTo("People")}}/></Suspense></>}
+    {roster&&section==="3D world"&&<><div className="pw-bar"><label>View department<select aria-label="View department" value={origin?.id??""} onChange={e=>setHallDept(e.target.value)}><option value="">Whole company</option>{activeDepts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div><Suspense fallback={<p>Loading hall…</p>}><Hall connectAI={<QuickConnect worldId={worldId}/>} setupRoom={roomSetup} heads={roster.heads??[]} projectCount={projectCount} archived={archived} giveWork={giveWork} quickHire={quickHire} renderDepartmentDesk={departmentId=><WorkDesk worldId={worldId} departmentId={departmentId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} desk={<WorkDesk worldId={worldId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} employees={employees} departments={activeDepts} dept={origin?.id??""} board={board} onDept={setHallDept} onSelect={id=>{select(id,true);sectionTo("People")}}/></Suspense></>}
     {section==="AI connections"&&<Connections worldId={worldId}/>}
     {roster&&section==="Departments"&&<>
       <div className="people-title"><h4>Departments</h4><span>{activeDepts.length} active</span></div>

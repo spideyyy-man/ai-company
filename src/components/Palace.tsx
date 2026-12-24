@@ -6,7 +6,7 @@ import {CompanyNavigationContext, CompanySwitcher} from "./CompanySwitcher";
 import {WorldDetails,type World} from "./WorldDetails";
 import {WorldDirectory} from "./WorldDirectory";
 import {Button,CompanyGuard,Field,useCompanyGuard} from "./CompanyControls";
-import {checkDraft,initialCompany,requestFor,starterCompany,templates} from "./companyDraft";
+import {awaitingSetup,checkDraft,initialCompany,requestFor,starterCompany,templates} from "./companyDraft";
 import "./Palace.css";
 import "./WorkspaceShell.css";
 
@@ -36,6 +36,7 @@ function CompanyPage({navigate}:{navigate:(action:()=>void)=>void}) {
   const [creationError,setCreationError]=useState("");
   const [touched,setTouched]=useState(false);
   const [origin,setOrigin]=useState<string|null>(null);
+  const [adding,setAdding]=useState(false);
   const previous=useRef<ReturnType<typeof requestFor>|undefined>(undefined);
   const inFlight=useRef(false);
   const {dirty,errors,valid,data}=checkDraft(draft);
@@ -104,6 +105,7 @@ function CompanyPage({navigate}:{navigate:(action:()=>void)=>void}) {
   }
 
   function resetForm(){
+    setAdding(false);
     setDraft(initialCompany);
     setCreationError("");
     setTouched(false);
@@ -129,10 +131,11 @@ function CompanyPage({navigate}:{navigate:(action:()=>void)=>void}) {
   }
   const showDirectory=()=>navigate(leaveCompany);
   function startCompany() {
-    if(!selected){setFocusCreation(true);return}
+    if(!selected){setAdding(true);setFocusCreation(true);return}
     navigate(()=>{
       setOrigin(selected.id);
       leaveCompany();
+      setAdding(true);
       setFocusCreation(true);
     });
   }
@@ -158,6 +161,7 @@ function CompanyPage({navigate}:{navigate:(action:()=>void)=>void}) {
       previous.current=requestFor(data,previous.current);
       const world = await invoke<World>("palace_create_world",previous.current);
       updateWorld(world);
+      awaitingSetup.add(world.id);
       setWelcomeWorld(world.id);
       rememberCompany(world.id);
       select(world.id);
@@ -174,6 +178,7 @@ function CompanyPage({navigate}:{navigate:(action:()=>void)=>void}) {
     try {
       const world = await invoke<World>("palace_create_world", {...starterCompany, id: crypto.randomUUID()});
       updateWorld(world);
+      awaitingSetup.add(world.id);
       setWelcomeWorld(world.id);
       rememberCompany(world.id);
       select(world.id);
@@ -185,24 +190,7 @@ function CompanyPage({navigate}:{navigate:(action:()=>void)=>void}) {
     setCreationError("");
   }
 
-  return <CompanyNavigationContext.Provider value={{current: selected, worlds, open, create: startCompany, showDirectory}}>
-    <section className="page-wrap palace-page">
-      <header className="company-masthead">
-        <h1><Building2 aria-hidden size={21}/> AI Company</h1>
-        {selected&&<CompanySwitcher showWorld/>}
-      </header>
-      {error && <p role="alert">{error}</p>}
-      {selected?.id === welcomeWorld && <aside className="company-welcome" aria-label="First steps">
-        <p>Your company is ready. Walk around in the 3D world, hire employees in People and connect an AI account in AI connections. Rename it in Company settings, or switch and add companies from the bar at the top.</p>
-        <Button variant="ghost" onClick={() => setWelcomeWorld(null)}>Dismiss setup tips</Button>
-      </aside>}
-      {selected ? <WorldDetails key={selected.id} world={selected} onChange={updateWorld}/> : <>
-        {loading && <p role="status">Loading companies…</p>}
-        {!loaded && !loading && <Button onClick={() => retry(n => n + 1)}>Retry loading worlds</Button>}
-        {loaded && worlds.length>0 && <WorldDirectory key={String(archived)} worlds={worlds} archived={archived}
-          setArchived={value=>navigate(()=>{resetForm();setArchived(value)})}
-          disabled={creating || loading} open={open} create={startCompany} initialId={lastVisited}/>}
-        {loaded && !archived && <form className="company-create" aria-labelledby="create-title" onSubmit={create} noValidate>
+  const creationForm = <form className="company-create" aria-labelledby="create-title" onSubmit={create} noValidate>
           <header>
             <h2 id="create-title">Create a company</h2>
             <p>Name your workspace and choose which departments to start with.</p>
@@ -236,10 +224,31 @@ function CompanyPage({navigate}:{navigate:(action:()=>void)=>void}) {
           </fieldset>
           {creationError&&<p role="alert">{creationError}</p>}
           <div className="company-actions">
-            {(dirty||origin)&&<Button variant="ghost" disabled={creating} onClick={cancelCreation}>Cancel</Button>}
+            {(dirty||origin||adding)&&<Button variant="ghost" disabled={creating} onClick={cancelCreation}>Cancel</Button>}
             <Button type="submit" variant="primary" pending={creating} disabled={!valid}>{creating?"Creating company…":"Create company"}</Button>
           </div>
-        </form>}
+        </form>;
+
+  return <CompanyNavigationContext.Provider value={{current: selected, worlds, open, create: startCompany, showDirectory}}>
+    <section className="page-wrap palace-page">
+      <header className="company-masthead">
+        <h1><Building2 aria-hidden size={21}/> AI Company</h1>
+        {selected&&<CompanySwitcher showWorld/>}
+      </header>
+      {error && <p role="alert">{error}</p>}
+      {selected?.id === welcomeWorld && <aside className="company-welcome" aria-label="First steps">
+        <p>Your company is ready. Reception, at the building’s entrance, is where you connect your AI, add departments and hire. Rename it in Company settings, or add another company from the World map.</p>
+        <Button variant="ghost" onClick={() => setWelcomeWorld(null)}>Dismiss setup tips</Button>
+      </aside>}
+      {selected ? <WorldDetails key={selected.id} world={selected} onChange={updateWorld}/> : <>
+        {loading && <p role="status">Loading companies…</p>}
+        {!loaded && !loading && <Button onClick={() => retry(n => n + 1)}>Retry loading worlds</Button>}
+        {loaded && worlds.length>0 && <WorldDirectory key={String(archived)} worlds={worlds} archived={archived}
+          setArchived={value=>navigate(()=>{resetForm();setArchived(value)})}
+          disabled={creating || loading} open={open} create={startCompany} initialId={lastVisited}
+          builder={adding && !archived ? creationForm : null}/>}
+        {loaded && !archived && worlds.every(world => world.archived) && creationForm}
+
       </>}
     </section>
   </CompanyNavigationContext.Provider>;

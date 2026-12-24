@@ -86,4 +86,26 @@ await visit(async page => {
   assert.equal(await running(), 0);
   await page.getByRole("button", {name:"Try again", exact:true}).waitFor();
   console.log("PASS: Stop ends the run and offers to try again");
+
+  // Setup inside the world: add a company from the map, then arrive at its Reception.
+  await page.getByRole("button", {name:"World", exact:true}).click();
+  // Graphics on: the empty plot on the map. Graphics off: the header button.
+  const vacant = page.getByRole("button", {name:"+ Add company", exact:true});
+  if (process.env.E2E_WEBGL) await vacant.waitFor();
+  await (process.env.E2E_WEBGL ? vacant : page.getByRole("button", {name:"New company", exact:true})).click();
+  await page.waitForTimeout(1500);
+  await page.screenshot({path:path.join(scratch, "map.png")});
+  await page.getByLabel("Company name").fill("Second Street");
+  await page.getByRole("button", {name:"Create company", exact:true}).click();
+  const reception = page.getByRole("complementary", {name:"Reception"});
+  await reception.getByRole("button", {name:/^Sign in with Claude/}).waitFor();
+  if (process.env.E2E_WEBGL) await page.waitForFunction(() => document.querySelector(".pal-viewport canvas")?.dataset.campusAssets === "true");
+  await page.waitForTimeout(1500);
+  await page.screenshot({path:path.join(scratch, "reception.png")});
+  await reception.getByRole("button", {name:"2 · Departments"}).click();
+  await reception.getByRole("region", {name:"Add a department"}).waitFor();
+  await reception.getByRole("button", {name:"Close", exact:true}).click();
+  await page.getByRole("button", {name:"Reception", exact:true}).click();
+  await reception.waitFor();
+  console.log("PASS: a company is added on the map and set up at its Reception", scratch);
 });

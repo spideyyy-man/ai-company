@@ -43,9 +43,11 @@ interface Props {
   setArchived: (value:boolean)=>void;
   create: ()=>void;
   initialId: string | null;
+  /** The new-company card, shown over the map while you add one. */
+  builder?: ReactNode;
 }
 
-export function WorldDirectory({worlds,archived,disabled,open,setArchived,create,initialId}:Props) {
+export function WorldDirectory({worlds,archived,disabled,open,setArchived,create,initialId,builder}:Props) {
   const [search,setSearch]=useState("");
   const plots=useMemo(()=>planProperties(worlds),[worlds]);
   const pages=useMemo(()=>directoryPages(worlds,plots,archived,search),[worlds,plots,archived,search]);
@@ -68,6 +70,7 @@ export function WorldDirectory({worlds,archived,disabled,open,setArchived,create
       <button disabled={disabled} onClick={()=>setArchived(!archived)}>{archived?"Active companies":"Archived companies"}</button>
       {!archived&&<button disabled={disabled} onClick={create}>New company</button>}
     </div>
+    {builder&&<div className="world-builder">{builder}</div>}
     {worlds.some(w=>w.archived===archived)?<>
       <div className="world-tools">
         <label><Search size={16} aria-hidden="true"/>
@@ -85,7 +88,7 @@ export function WorldDirectory({worlds,archived,disabled,open,setArchived,create
         <div className="world-content">
           {gl&&showMap&&<AtlasBoundary><Suspense fallback={<p role="status">Opening district…</p>}>
             <Atlas worlds={rows} plots={plots} selected={selected.id} highlight={id=>{if(!inspected)highlight(id)}}
-              disabled={disabled} open={open}/>
+              disabled={disabled} open={open} add={current===pages.length-1&&!search?create:undefined} nextPlot={worlds.length}/>
           </Suspense></AtlasBoundary>}
           <div className="world-directory-list">
             <ul aria-label="Companies">

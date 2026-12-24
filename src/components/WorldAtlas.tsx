@@ -15,6 +15,9 @@ interface AtlasProps {
   highlight: (id: string) => void;
   open: (id: string) => void;
   disabled: boolean;
+  /** Adds a company; its building goes on the next free plot. */
+  add?: () => void;
+  nextPlot: number;
 }
 
 // A 42 x 44 m parcel. All architectural details in one finish are instanced.
@@ -153,6 +156,15 @@ function Grounds({sites}:{sites:Property[]}) {
   </>;
 }
 
+// The empty plot where the next company's building will stand.
+function VacantPlot({x,z,add}:{x:number;z:number;add:()=>void}) {
+  return <group position={[x,0,z]} rotation-y={-.29} onClick={e=>{e.stopPropagation();add()}}>
+    <mesh position-y={.14}><boxGeometry args={[24,.28,17]}/><meshStandardMaterial color="#cbbf9c"/></mesh>
+    <mesh position-y={4}><boxGeometry args={[20,7.4,12]}/><meshBasicMaterial color="#f4ead2" wireframe transparent opacity={.55}/></mesh>
+    {[[9,1.6],[1.6,9]].map(([w,d])=><mesh key={w} position-y={.5}><boxGeometry args={[w,.4,d]}/><meshStandardMaterial color="#8e795c"/></mesh>)}
+  </group>;
+}
+
 // Use the same orthographic transform for ray-casting, labels and resize.
 function Frame({sites,project}:{sites:Property[];project:(positions:Projection[])=>void}) {
   const {camera,size,invalidate}=useThree();
@@ -180,8 +192,11 @@ function Frame({sites,project}:{sites:Property[];project:(positions:Projection[]
   return null;
 }
 
-export default function WorldAtlas({worlds,plots,open,selected,highlight,disabled}:AtlasProps) {
+export default function WorldAtlas({worlds,plots,open,selected,highlight,disabled,add,nextPlot}:AtlasProps) {
   const sites=useMemo(()=>worlds.map(w=>plots.get(w.id)!),[worlds,plots]);
+  // Same addressing as planProperties, so the building lands where the empty plot was.
+  const vacant=useMemo(()=>add?{worldId:"",plot:nextPlot,x:nextPlot%2*42,z:Math.floor(nextPlot/2)*44,floors:2}:null,[!!add,nextPlot]);
+  const framed=useMemo(()=>vacant?[...sites,vacant as Property]:sites,[sites,vacant]);
   const [positions,project]=useState<Projection[]>([]);
   const [lost,lose]=useState(false);
   const centre=sites[0].z;
@@ -195,7 +210,8 @@ export default function WorldAtlas({worlds,plots,open,selected,highlight,disable
     <Canvas orthographic frameloop="demand" dpr={[1,1.5]} shadows="percentage"
       camera={{near:.1,far:360,position:[0,88,112]}} gl={{antialias:true,alpha:false}}
       onCreated={({gl})=>gl.domElement.addEventListener("webglcontextlost",()=>lose(true),{once:true})}>
-      <Frame sites={sites} project={project}/>
+      <Frame sites={framed} project={project}/>
+      {vacant&&add&&<VacantPlot x={vacant.x} z={vacant.z} add={()=>{if(!disabled)add()}}/>}
       <color attach="background" args={["#d3d6c5"]}/>
       <hemisphereLight args={["#d9e7ff","#9e9986",1.45]}/>
       <primitive object={target}/>
@@ -217,5 +233,7 @@ export default function WorldAtlas({worlds,plots,open,selected,highlight,disable
         {world.name}
       </button>;
     })}
+    {add&&positions[worlds.length]&&<button className="atlas-flag atlas-add" disabled={disabled} onClick={add}
+      style={{left:positions[worlds.length].x,top:positions[worlds.length].y+40}}>+ Add company</button>}
   </div>;
 }

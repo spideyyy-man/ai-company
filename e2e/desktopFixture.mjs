@@ -30,7 +30,7 @@ export async function visit(check, { databaseDirectory = path.join(scratch, "db"
     ...process.env, PROJECT_OS_AUTOMATIC: "0", AI_COMPANY_TEST_DIR: resolvedDatabaseDirectory,
     CODEX_HOME: codexHome, CODEX_API_KEY: undefined, OPENAI_API_KEY: undefined,
     CLAUDE_CONFIG_DIR: path.join(scratch, "claude"), WEBVIEW2_USER_DATA_FOLDER: path.join(scratch, "webview"),
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--disable-webgl --remote-debugging-port=" + port
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: (process.env.E2E_WEBGL ? "" : "--disable-webgl ") + "--remote-debugging-port=" + port
   } });
   let browser;
   try {
