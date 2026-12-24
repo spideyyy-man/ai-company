@@ -13,6 +13,7 @@ import "./Connectivity.css";
 import {HiringGuide} from "./HiringGuide";
 import {GiveWork} from "./GiveWork";
 import {RoomSetup} from "./RoomSetup";
+import {autoRuns} from "../autoWork";
 import {QuickHire} from "./QuickHire";
 import {roleCoverage} from "../hiringGuide";
 import { EmployeeSkills } from "./EmployeeSkills";
@@ -47,6 +48,7 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
   const pending=useRef(false), hireId=useRef(crypto.randomUUID()),deptId=useRef(crypto.randomUUID());
   const employee=roster?.employees.find(e=>e.id===tab);
   const [finished,announce]=useState<{id:string;text:string}[]>([]);
+  const working=useSyncExternalStore(autoRuns.subscribe,autoRuns.list).filter(r=>r.worldId===worldId&&r.state!=="ready");
   const seen=useRef<Map<string,number>|null>(null);
   useEffect(()=>{
     const versions=new Map(board.map(w=>[w.id,w.deliveries.length]));
@@ -140,6 +142,12 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
     {route?.kind==="employee"&&roster&&!employee&&<p role="alert">This employee is unavailable in this company.</p>}
     {error && <div role="alert">{error} <button onClick={()=>{fail("");refresh(n=>n+1)}}>Refresh</button></div>}
     {notice && <p role="status">{notice}</p>}
+    {working.map(r=><div key={r.workId} className="connect-message work-live" data-state={r.state} role="status">
+      {r.state==="working"?<><span className="work-spinner" aria-hidden="true"/>{r.employee} is working on “{r.title}”…</>
+        :<>{r.employee} couldn’t finish “{r.title}”. {r.error} {/Connect an AI/.test(r.error??"")
+          ?<button type="button" onClick={()=>{autoRuns.dismiss(r.workId);navigate("AI connections")}}>Connect an AI</button>
+          :<button type="button" onClick={()=>void autoRuns.start(worldId,{id:r.workId,title:r.title,project:r.project},{id:r.employeeId,name:r.employee})}>Try again</button>}
+          {" "}<button type="button" aria-label="Dismiss" onClick={()=>autoRuns.dismiss(r.workId)}>×</button></>}</div>)}
     {finished.map(n=><div key={n.id} className="connect-message work-finished" role="status">{n.text} <button type="button" onClick={()=>{announce(list=>list.filter(x=>x.id!==n.id));workLinks.work(n.id)}}>Review now</button> <button type="button" aria-label="Dismiss" onClick={()=>announce(list=>list.filter(x=>x.id!==n.id))}>×</button></div>)}
     {execution.pending&&section!=="Work"&&<div className="connect-message" role="status">Task submitted for {execution.identity?.employee} using {execution.identity?.account}. <button type="button" onClick={()=>navigate("Work")}>View running task</button></div>}
     {roster&&section==="Runs"&&<ExecutionHistory

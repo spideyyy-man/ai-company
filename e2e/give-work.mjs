@@ -75,4 +75,13 @@ await visit(async page => {
   assert.equal(opened.employees.find(e => e.departmentId === marketing.id)?.status, "active");
   assert.equal(await page.getByRole("button", {name:/^Marketing with/}).count(), 0, "Used templates are no longer offered");
   console.log("PASS: a department template opens a room with a working first employee");
+
+  // Without a signed-in AI, given work says why it cannot start and leads to the sign-in cards.
+  await page.getByText(/couldn’t finish “.+”\. Connect an AI in AI connections so .+ can start\./).first().waitFor();
+  await page.getByRole("button", {name:"Connect an AI", exact:true}).first().click();
+  const connect = page.getByRole("region", {name:"Connect your AI"});
+  await connect.getByRole("button", {name:/^Sign in with Claude/}).waitFor();
+  await connect.getByRole("button", {name:/^Sign in with ChatGPT/}).waitFor();
+  assert.equal(await page.getByText("Provider directory", {exact:true}).isVisible(), false, "advanced settings stay folded");
+  console.log("PASS: owner is guided to connect an AI when work cannot start");
 });

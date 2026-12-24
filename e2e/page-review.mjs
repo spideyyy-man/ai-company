@@ -57,7 +57,7 @@ await visit(async p=>{
     const capture=async name=>{await p.evaluate(()=>scrollTo(0,0));await snap(p,name+(width===390?'-small':''))}
     for(const name of ['People','Departments','Work','Runs','AI connections']){
       await button(p,name).click({timeout:8000})
-      if(name==='AI connections') await p.getByText('Loading account directory.',{exact:true}).waitFor({state:'hidden'})
+      if(name==='AI connections'){ await p.getByText(/^Advanced: API keys/).click(); await p.getByText('Loading account directory.',{exact:true}).waitFor({state:'hidden'}) }
       await capture(name.toLowerCase().replace(' ','-'))
       if(name==='People'){
         await p.locator('.pw-person').first().click({timeout:8000})

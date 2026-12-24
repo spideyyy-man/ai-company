@@ -1124,10 +1124,10 @@ pub async fn connectivity_run_cli(
             }
             "codex" => {
                 let args = vec![
+                    // exec never asks for approval; plain output is the agent's final answer only.
                     "exec".into(),
-                    "--json".into(),
-                    "--ask-for-approval".into(),
-                    "never".into(),
+                    // Project work folders are not git repositories; the sandbox still confines writes.
+                    "--skip-git-repo-check".into(),
                     "--sandbox".into(),
                     if permission_mode == "read_only" {
                         "read-only".into()

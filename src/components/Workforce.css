@@ -46,3 +46,20 @@
 .room-templates small{opacity:.75;font-weight:400}
 .room-setup form{display:flex;gap:.5rem;align-items:end;flex-wrap:wrap}
 .room-setup .quick-hire-start{display:flex;gap:.5rem;align-items:center}
+.work-live{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.work-live[data-state=failed]{border-color:#794549}
+.work-spinner{width:.9rem;height:.9rem;border-radius:50%;border:2px solid #cfac7355;border-top-color:#cfac73;animation:work-spin 1s linear infinite}
+@keyframes work-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.work-spinner{animation:none}}
+.quick-connect{display:grid;gap:.7rem;padding:1rem 1.1rem;border:1px solid #cfac7340;border-radius:12px;background:linear-gradient(160deg,#1d2a2c,#151c1e);margin-bottom:1rem}
+.quick-connect h3{margin:0}
+.quick-connect-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:.6rem}
+.quick-connect-cards button{display:grid;gap:.25rem;text-align:left;padding:1rem;border-radius:10px}
+.quick-connect-cards strong{font-size:1.05rem}
+.quick-connect-cards small{opacity:.75}
+.quick-connect-on span{color:#7fc28f;margin-right:.35rem}
+.advanced-connections>summary{cursor:pointer;opacity:.85;margin:.5rem 0}
+.quick-review{display:grid;gap:.5rem;padding:.8rem 1rem;border:1px solid #7fc28f55;border-radius:10px;background:#18241f;margin:.6rem 0}
+.quick-review h5{margin:0;font-size:1rem}
+.quick-review-actions{display:flex;gap:.6rem;align-items:end;flex-wrap:wrap}
+.quick-review-actions label{flex:1;min-width:14rem}

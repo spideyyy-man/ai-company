@@ -119,6 +119,24 @@ fn palace_set_project_folder(world_id: String, project: String, folder: String, 
     with(&db, |c| palace::set_project_folder(c, &world_id, &project, &folder))
 }
 
+/// The project's folder; the first time someone works on a project without one, a folder is made in the app's data folder.
+#[tauri::command]
+fn company_work_folder(world_id: String, project: String, db: State<Db>) -> R<String> {
+    let made = db.1.parent().unwrap_or(std::path::Path::new(".")).join("work").join(&project);
+    with(&db, |c| {
+        let saved: Option<String> = c
+            .query_row("SELECT path FROM project_folders WHERE project_id=?1", [&project], |r| r.get(0))
+            .ok();
+        if let Some(path) = saved.filter(|p| std::path::Path::new(p).is_dir()) {
+            return Ok(path);
+        }
+        std::fs::create_dir_all(&made).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not create the project's work folder.".to_string())?;
+        palace::set_project_folder(c, &world_id, &project, &made.to_string_lossy())?;
+        c.query_row("SELECT path FROM project_folders WHERE project_id=?1", [&project], |r| r.get(0))
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save the project's work folder.".to_string())
+    })
+}
+
 /// Read-only listing of a project's folder, confined to that folder (see workspace_files.rs).
 #[tauri::command]
 fn palace_project_files(world_id: String, project: String, path: String, db: State<Db>) -> R<Vec<workspace_files::WorkspaceEntry>> {
@@ -205,6 +223,7 @@ fn main() {
             palace_world_projects,
             palace_assign_project,
             palace_set_project_folder,
+            company_work_folder,
             palace_project_files,
             palace_project_file,
             workforce::campus_snapshot,

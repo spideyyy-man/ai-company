@@ -68,11 +68,14 @@ pub(crate) fn install(provider: &str) -> R<Option<Cli>> {
     if let (Some(package), Some(appdata), Some(files)) =
         (package, env::var_os("APPDATA"), env::var_os("ProgramFiles"))
     {
-        let program = PathBuf::from(files).join("nodejs/node.exe");
-        let root = PathBuf::from(appdata)
-            .join("npm/node_modules")
-            .join(package);
-        if let Ok(root) = root.canonicalize() {
+        let appdata = PathBuf::from(appdata);
+        let fnm = appdata.join("fnm/aliases/default");
+        // Global npm installs, plain Node first, then the fnm default version.
+        for (program, modules) in [
+            (PathBuf::from(files).join("nodejs/node.exe"), appdata.join("npm/node_modules")),
+            (fnm.join("node.exe"), fnm.join("node_modules")),
+        ] {
+        let Ok(root) = modules.join(package).canonicalize() else { continue };
             let manifest: serde_json::Value = std::fs::read(root.join("package.json"))
                 .ok()
                 .and_then(|b| serde_json::from_slice(&b).ok())

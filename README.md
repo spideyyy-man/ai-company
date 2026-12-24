@@ -5,6 +5,8 @@ Launch **AI Company.exe** in this folder. The Windows desktop app owns its proje
 
 **Storage:** The application identifier is studio.spideyy.aicompany. Its database is %LOCALAPPDATA%\studio.spideyy.aicompany\company.sqlite. It never opens or imports the Project OS database at startup. The root executable is a local debug build, not a signed installer. It requires Windows and WebView2. On-device model drafting is optional and requires an installed Ollama model.
 
+**Owner mode:** sign in once under AI connections (Claude or ChatGPT). Work you give starts by itself, comes back for review, and you accept it or send it back with a note. Starting work lets that employee write in the project folder and submit results. `node e2e/owner-mode.mjs` checks the whole loop with a stand-in AI.
+
 **Develop and test:** npm ci, npm run tauri -- dev, npm test, cargo test --offline --manifest-path src-tauri/Cargo.toml. Build with npm run tauri -- build --debug --no-bundle. Run node e2e/standalone.mjs for a desktop test with its own temporary database. Prior embedded-version documentation in docs/agentic-palace is historical; the standalone entry point, project creation and storage are described here.
 
 

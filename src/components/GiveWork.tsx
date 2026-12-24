@@ -1,15 +1,16 @@
 import {useRef,useState} from "react";
 import {ipc as invoke} from "../connectIpc";
+import {autoRuns} from "../autoWork";
 import type {Employee} from "./Workforce";
 import type {Work} from "./WorkDesk";
 import {Conversation} from "./DirectorBrief";
 import {departmentHead,mentionedDepartment,pickAssignee,quickContract} from "./assignWork";
 
 export type Run=(task:()=>Promise<unknown>,message:string,done?:()=>void)=>Promise<void>;
-type Props={worldId:string;employees:Employee[];departments:{id:string;name:string}[];projects:{id:string;name:string}[];board:Work[];busy:boolean;run:Run;to?:string;onProject?:()=>void;heads?:[string,string][]};
+type Props={worldId:string;employees:Employee[];departments:{id:string;name:string}[];projects:{id:string;name:string}[];board:Work[];busy:boolean;run:Run;to?:string;onProject?:()=>void;heads?:[string,string][];autoStart?:boolean};
 
 // One instruction, one recipient: the director routes company-wide, a head routes inside the team, or name the person.
-export function GiveWork({worldId,employees,departments,projects,board,busy,run,to="director",onProject,heads=[]}:Props){
+export function GiveWork({worldId,employees,departments,projects,board,busy,run,to="director",onProject,heads=[],autoStart=true}:Props){
   const [recipient,choose]=useState(to),[text,write]=useState(""),[doneWhen,setDone]=useState(""),[project,setProject]=useState(projects[0]?.id??""),[newProject,nameProject]=useState("");
   const [problem,report]=useState("");
   const request=useRef(crypto.randomUUID()),created=useRef<string|undefined>(undefined);
@@ -35,11 +36,15 @@ export function GiveWork({worldId,employees,departments,projects,board,busy,run,
     const choice=owner();
     if("error" in choice){report(choice.error!);return}
     const {who,by}=choice as {who:Employee;by?:string};
+    const contract=quickContract(text,doneWhen);let started:{id:string;title:string;project:string}|undefined;
     void run(async()=>{
       // A failed handoff after creating the project retries with the same project.
       const target=projectId??created.current??(created.current=await invoke<string>("company_create_project",{worldId,name:newProject.trim()}));
-      await invoke("palace_delegate",{worldId,id:request.current,contract:{project:target,owner:who.id,contributor:null,...quickContract(text,doneWhen)}});
-    },by&&who.id===head?.id?by+" took it on.":(by?by+" gave it to ":"Given to ")+who.name+" in "+deptName(who.departmentId)+".",()=>{request.current=crypto.randomUUID();write("");setDone("");if(!projectId)onProject?.()});
+      await invoke("palace_delegate",{worldId,id:request.current,contract:{project:target,owner:who.id,contributor:null,...contract}});
+      started={id:request.current,title:contract.title,project:target};
+    },(by&&who.id===head?.id?by+" took it on.":(by?by+" gave it to ":"Given to ")+who.name+" in "+deptName(who.departmentId)+".")+" "+who.name+" is starting now.",()=>{
+      if(started&&autoStart)void autoRuns.start(worldId,started,who);
+      request.current=crypto.randomUUID();write("");setDone("");if(!projectId)onProject?.()});
   }
   function startWorking(e:Employee){
     void run(()=>invoke("palace_transition_employee",{worldId,id:e.id,revision:e.revision,status:"active",reason:"Started working from Give work."}),e.name+" is now working.");

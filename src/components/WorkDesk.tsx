@@ -1,11 +1,12 @@
 import {AssignmentContract,checkedContract,ContractFields} from "./AssignmentContract.tsx";
+import {autoRuns} from "../autoWork";
 import {blockers,type AssignmentDetails} from "./assignmentContract";
 import { ExecutionDesk } from './ExecutionDesk';
 import {StagePlanner} from "./StagePlanner";
 import {GeminiHandoff} from "./GeminiHandoff";
 import {Button,Field} from "./CompanyControls";
 import {AssignmentRuns,type CrossLinks} from "./WorkNavigation";
-import { Activity, useState, useRef, type FormEvent } from "react";
+import { Activity, useState, useRef, useSyncExternalStore, type FormEvent } from "react";
 import {DirectorBrief} from "./DirectorBrief";
 import type { Employee } from "./Workforce";
 import {incompleteArtifact} from "./runHistory";
@@ -16,7 +17,17 @@ export interface Work {details?:AssignmentDetails|null;blockedBy?:string[];id:st
   runs:{state:string;reason:string;created:string}[];
   deliveries:{version:number;content:string;created:string;author:string;adapter:string;model:string}[];events:{state:string;reason:string;created:string}[]}
 export type DeskAction=(cmd:string,args:Record<string,unknown>,message:string,done?:()=>void)=>Promise<void>;
+// Owner review: accept the latest version, or send it back with a note and the employee starts again.
+function QuickReview({work,owner,busy,decide,restart}:{work:Work;owner:string;busy:boolean;decide:(kind:"accept"|"revise",note:string,after?:()=>void)=>unknown;restart:(note:string)=>void}){
+  const [note,setNote]=useState("");
+  return <section className="quick-review" aria-label={"Review "+work.title}><h5>{owner} finished version {work.deliveries[0].version}. What do you think?</h5>
+    <div className="quick-review-actions"><button className="primary-btn" disabled={busy} onClick={()=>void decide("accept","The owner accepted this version.")}>Accept</button>
+    <label>Or tell {owner} what to change<textarea rows={2} maxLength={1500} value={note} onChange={e=>setNote(e.target.value)}/></label>
+    <button disabled={busy||!note.trim()} onClick={()=>{const text=note.trim();void decide("revise",text,()=>restart(text))}}>Send back to {owner}</button></div>
+    <small>Or use the detailed review below to judge each check separately.</small></section>;
+}
 export function WorkDesk({worldId,projects,employees,board,archived,busy,act,departments=[],departmentId,links,focusedId}:{links?:CrossLinks;focusedId?:string;worldId:string;departmentId?:string;departments?:{id:string;name:string}[];projects:{id:string;name:string;folder?:string|null}[];employees:Employee[];board:Work[];archived:boolean;busy:boolean;act:DeskAction}){
+  const runs=useSyncExternalStore(autoRuns.subscribe,autoRuns.list);
   const [proposal,propose]=useState<{project:string;brief:string}>();
   const brief=useRef<HTMLFormElement>(null);
   const intake=useRef<HTMLDivElement>(null);
@@ -102,10 +113,15 @@ export function WorkDesk({worldId,projects,employees,board,archived,busy,act,dep
       {stages.length>0&&<ol aria-label="Department handoffs">{stages.map(s=><li key={s.position} aria-current={s.state==="current"?"step":undefined}><strong>{s.title}</strong> · {teamName(s.departmentId)} · {name(s.owner)} · {s.state==="done"?"Approved":s.state==="current"?"Current stage":"Waiting"}</li>)}</ol>}
       {w.reason&&<small>{w.reason}</small>}
       {canExecute && ["ready", "review"].includes(w.state) && <GeminiHandoff work={w} stage={current?.title}/>}
-      {canExecute&&w.state==="ready"&&<button className="primary-btn" disabled={busy} onClick={()=>void action(w,"run")}>Generate project brief</button>}
+      {canExecute&&w.state==="ready"&&<button className="primary-btn" disabled={busy||runs.some(r=>r.workId===w.id&&r.state==="working")} onClick={()=>{const who=employees.find(e=>e.id===w.owner);if(who)void autoRuns.start(worldId,{id:w.id,title:w.title,project:w.project},who,w.deliveries.length?w.reason:"")}}>Start with AI</button>}
+      {canExecute&&w.state==="ready"&&<button className="secondary-btn" disabled={busy} onClick={()=>void action(w,"run")}>Generate project brief</button>}
       {w.deliveries.map(d=><details key={d.version} open={d.version===w.deliveries[0]?.version}><summary>Artifact v{d.version} · {d.model||"Project snapshot"} · {d.created} UTC</summary>{d.adapter?.startsWith("cli-run:")&&<><p>Submitted run <code>{d.adapter.slice(8)}</code>. Review this output against the acceptance criteria.</p>{incompleteArtifact(d.adapter,d.content)&&<p role="alert">This artifact ends with a truncation marker. Its completeness cannot be established from the artifact alone. Check the associated run.</p>}</>}<pre>{d.content}</pre></details>)}
       {canExecute&&w.state==="review"&&<button className="secondary-btn" disabled={busy} onClick={()=>void act("palace_local_draft",{id:w.id,revision:w.revision},"Local model draft ready for review.")}>Draft with owner's local model</button>}
       {canExecute&&w.state==="review"&&<details><summary>Use an external AI provider</summary><p>Send the project snapshot, assignment details including input references, acceptance criteria and employee instructions to the provider configured for the owner. The provider may charge your API account.</p><button disabled={busy} onClick={()=>void act("palace_local_draft",{id:w.id,revision:w.revision,allowCloud:true},"Provider draft ready for review.")}>Send brief to configured provider</button></details>}
+      {canAct&&w.state==="review"&&!!w.deliveries.length&&<QuickReview key={"q"+w.id+w.revision} work={w} busy={busy} owner={employees.find(e=>e.id===w.owner)?.name??"The employee"}
+        decide={(kind,note,after)=>act("palace_work_action",{id:w.id,action:{kind,revision:w.revision,note,deliveryVersion:w.deliveries[0].version,
+          criterionEvidence:w.criteria.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map(()=>({outcome:kind==="accept"?"met":"unmet",evidence:note}))}},kind==="accept"?"Accepted. Nice work.":"Sent back.",after)}
+        restart={note=>{const who=employees.find(e=>e.id===w.owner);if(who)void autoRuns.start(worldId,{id:w.id,title:w.title,project:w.project},who,note)}}/>}
       {canAct&&w.state==="review"&&<form key={`${w.id}-${w.revision}`} onSubmit={e=>{e.preventDefault();const form=new FormData(e.currentTarget);const criteria=w.criteria.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);void action(w,String(form.get("decision")),{note:String(form.get("note")??""),deliveryVersion:Number(form.get("deliveryVersion")),criterionEvidence:criteria.map((_,i)=>({outcome:String(form.get(`outcome-${i}`)??""),evidence:String(form.get(`evidence-${i}`)??"")}))})}}><fieldset disabled={busy||!w.deliveries.length}><legend>Review artifact</legend>
         <label>Artifact version<select name="deliveryVersion" required>{w.deliveries.slice(0,1).map(d=><option key={d.version} value={d.version}>Artifact v{d.version}</option>)}</select></label>
         <p>Record your assessment for each criterion. One line in the assignment is treated as one criterion.</p>

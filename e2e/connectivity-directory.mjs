@@ -6,7 +6,7 @@ await visit(async page => {
   await page.getByLabel("Company name").fill("Connectivity QA");
   await page.getByRole("button",{name:"Create company",exact:true}).click();
   await page.getByRole("heading",{name:"Connectivity QA",exact:true}).waitFor();
-  await page.getByRole("button",{name:"AI connections",exact:true}).click();
+  await page.getByRole("button",{name:"AI connections",exact:true}).click();await page.getByText(/^Advanced: API keys/).click();
   const directory = page.getByRole("region",{name:"Connectivity control center"});
   const providerButtons = directory.locator(".provider-directory-grid button");
   await providerButtons.first().waitFor();
@@ -120,7 +120,7 @@ await visit(async page => {
 
 await visit(async page => {
   await page.getByRole("heading",{name:"Connectivity QA",exact:true}).waitFor();
-  await page.getByRole("button",{name:"AI connections",exact:true}).click();
+  await page.getByRole("button",{name:"AI connections",exact:true}).click();await page.getByText(/^Advanced: API keys/).click();
   await page.locator("summary").filter({hasText:"Reviewer QA"}).waitFor();
   assert.equal(await page.locator("summary").filter({hasText:"Director QA"}).count(),0);
   await page.getByRole("button",{name:"People",exact:true}).click();
