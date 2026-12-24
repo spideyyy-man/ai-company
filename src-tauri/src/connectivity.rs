@@ -655,6 +655,22 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn claude_events_become_progress_lines_and_the_final_answer() {
+        use std::io::Read;
+        let events = concat!(
+            r#"{"type":"system"}"#, "\n",
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"C:\\work\\a.txt"}},{"type":"text","text":"Saved\nit."}]}}"#, "\n",
+            r#"{"type":"result","result":"All done."}"#, "\n",
+            "plain warning"
+        );
+        let answer = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let mut seen = String::new();
+        super::ClaudeFeed::new(events.as_bytes(), answer.clone()).read_to_string(&mut seen).unwrap();
+        assert_eq!(seen, "Write a.txt\nSaved it.\nplain warning\n");
+        assert_eq!(answer.lock().unwrap().as_deref(), Some("All done."));
+    }
+
+    #[test]
     fn prompts_beyond_the_command_line_limit_reach_the_agent_intact() {
         // 100,000 characters is the accepted maximum and three times the Windows command-line cap.
         let prompt = "task ".repeat(20_000);
@@ -924,6 +940,59 @@ fn drain_utf8(pending: &mut Vec<u8>) -> String {
     }
 }
 
+/// Turns Claude's stream-json events into readable progress lines and keeps the final answer apart.
+struct ClaudeFeed<Rd> {
+    events: std::io::BufReader<Rd>,
+    pending: std::collections::VecDeque<u8>,
+    answer: Arc<Mutex<Option<String>>>,
+}
+
+impl<Rd: std::io::Read> ClaudeFeed<Rd> {
+    fn new(source: Rd, answer: Arc<Mutex<Option<String>>>) -> Self {
+        Self { events: std::io::BufReader::new(source), pending: Default::default(), answer }
+    }
+
+    fn describe(&self, line: &str) -> String {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else { return format!("{}\n", line.trim_end()) };
+        if event["type"] == "result" {
+            if let (Some(text), Ok(mut answer)) = (event["result"].as_str(), self.answer.lock()) {
+                *answer = Some(text.to_string());
+            }
+        }
+        if event["type"] != "assistant" { return String::new(); }
+        let mut out = String::new();
+        for part in event["message"]["content"].as_array().into_iter().flatten() {
+            let step = if part["type"] == "tool_use" {
+                let input = &part["input"];
+                let detail = ["file_path", "command", "pattern"].iter().find_map(|k| input[*k].as_str()).unwrap_or("");
+                let detail = if input["file_path"].is_string() { detail.rsplit(['/', '\\']).next().unwrap_or("") } else { detail };
+                format!("{} {}", part["name"].as_str().unwrap_or("Working"), detail)
+            } else {
+                part["text"].as_str().unwrap_or("").to_string()
+            };
+            let step = step.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !step.is_empty() {
+                out.extend(step.chars().take(200));
+                out.push('\n');
+            }
+        }
+        out
+    }
+}
+
+impl<Rd: std::io::Read> std::io::Read for ClaudeFeed<Rd> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::BufRead;
+        while self.pending.is_empty() {
+            let mut line = Vec::new();
+            if self.events.read_until(b'\n', &mut line)? == 0 { return Ok(0); }
+            let text = self.describe(&String::from_utf8_lossy(&line));
+            self.pending.extend(text.into_bytes());
+        }
+        self.pending.read(buf)
+    }
+}
+
 fn read_capped<Rd: std::io::Read>(
     mut reader: Rd,
     cap: usize,
@@ -1103,8 +1172,10 @@ pub async fn connectivity_run_cli(
                 // The prompt goes through stdin: Windows caps a command line at 32,767 characters.
                 let mut args = vec![
                     "-p".to_string(),
+                    // Events arrive as the agent works; ClaudeFeed makes them readable.
                     "--output-format".into(),
-                    "text".into(),
+                    "stream-json".into(),
+                    "--verbose".into(),
                     "--permission-mode".into(),
                 ];
                 args.push(if permission_mode == "read_only" {
@@ -1191,6 +1262,12 @@ pub async fn connectivity_run_cli(
         let stdout_id = run_id.clone();
         let stderr_db = database_path.clone();
         let stderr_id = run_id.clone();
+        let answer = Arc::new(Mutex::new(None::<String>));
+        let stdout: Box<dyn std::io::Read + Send> = if runtime == "claude_code" {
+            Box::new(ClaudeFeed::new(stdout, Arc::clone(&answer)))
+        } else {
+            Box::new(stdout)
+        };
         let out_thread = std::thread::spawn(move || {
             read_capped(stdout, 512 * 1024, stdout_db, stdout_id, "output")
         });
@@ -1224,6 +1301,8 @@ pub async fn connectivity_run_cli(
         // Existing submitted artifacts preserve this marker until delivery records
         // carry their own structured truncation metadata.
         if captured.truncated { output.push_str("\n[stdout truncated at 512 KiB]"); }
+        // The delivery is the agent's answer; progress lines remain only when there is none.
+        if let Some(text) = answer.lock().ok().and_then(|mut a| a.take()) { output = text; }
         let error_full = String::from_utf8_lossy(&errors.bytes);
         let error_truncated = if errors.truncated || error_full.chars().count() > 4000 { Some(true) } else if errors.read_failed { None } else { Some(false) };
         let error_text = error_full

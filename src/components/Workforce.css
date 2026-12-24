@@ -48,6 +48,8 @@
 .room-setup .quick-hire-start{display:flex;gap:.5rem;align-items:center}
 .work-live{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
 .work-live[data-state=failed]{border-color:#794549}
+.work-elapsed{opacity:.7;font-variant-numeric:tabular-nums}
+.work-step{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;opacity:.75;font-size:.9em}
 .work-spinner{width:.9rem;height:.9rem;border-radius:50%;border:2px solid #cfac7355;border-top-color:#cfac73;animation:work-spin 1s linear infinite}
 @keyframes work-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.work-spinner{animation:none}}

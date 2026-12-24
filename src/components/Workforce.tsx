@@ -34,6 +34,7 @@ function EmployeeInitials({person}:{person:Employee}){
 }
 type Section="AI connections"|"People"|"Departments"|"Work"|"Runs"|"3D world";
 export function values(e:FormEvent<HTMLFormElement>) {e.preventDefault(); return Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>}
+const elapsed=(since=Date.now())=>{const s=Math.floor((Date.now()-since)/1000);return s<60?s+"s":Math.floor(s/60)+"m "+s%60+"s"};
 export default function Workforce({worldId,archived,projects,projectCount,onProjectsChanged}:{onProjectsChanged?:()=>void;projectCount?:number;worldId:string;archived:boolean;accent:string;projects:{id:string;name:string}[]}) {
   const [section,sectionTo]=useState<Section>("3D world");
   const execution=useSyncExternalStore(executionSessions.subscribe,()=>executionSessions.get(worldId));
@@ -143,10 +144,12 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
     {error && <div role="alert">{error} <button onClick={()=>{fail("");refresh(n=>n+1)}}>Refresh</button></div>}
     {notice && <p role="status">{notice}</p>}
     {working.map(r=><div key={r.workId} className="connect-message work-live" data-state={r.state} role="status">
-      {r.state==="working"?<><span className="work-spinner" aria-hidden="true"/>{r.employee} is working on “{r.title}”…</>
+      {r.state==="working"?<><span className="work-spinner" aria-hidden="true"/>{r.employee} is working on “{r.title}”…
+          <span className="work-elapsed" aria-hidden="true">{elapsed(r.since)}</span>{r.step&&<span className="work-step">{r.step}</span>}
+          <button type="button" disabled={r.stopping} onClick={()=>void autoRuns.stop(r.workId)}>{r.stopping?"Stopping…":"Stop"}</button></>
         :<>{r.employee} couldn’t finish “{r.title}”. {r.error} {/Connect an AI/.test(r.error??"")
           ?<button type="button" onClick={()=>{autoRuns.dismiss(r.workId);navigate("AI connections")}}>Connect an AI</button>
-          :<button type="button" onClick={()=>void autoRuns.start(worldId,{id:r.workId,title:r.title,project:r.project},{id:r.employeeId,name:r.employee})}>Try again</button>}
+          :<button type="button" onClick={()=>void autoRuns.start(worldId,{id:r.workId,title:r.title,project:r.project},{id:r.employeeId,name:r.employee},r.note)}>Try again</button>}
           {" "}<button type="button" aria-label="Dismiss" onClick={()=>autoRuns.dismiss(r.workId)}>×</button></>}</div>)}
     {finished.map(n=><div key={n.id} className="connect-message work-finished" role="status">{n.text} <button type="button" onClick={()=>{announce(list=>list.filter(x=>x.id!==n.id));workLinks.work(n.id)}}>Review now</button> <button type="button" aria-label="Dismiss" onClick={()=>announce(list=>list.filter(x=>x.id!==n.id))}>×</button></div>)}
     {execution.pending&&section!=="Work"&&<div className="connect-message" role="status">Task submitted for {execution.identity?.employee} using {execution.identity?.account}. <button type="button" onClick={()=>navigate("Work")}>View running task</button></div>}

@@ -16,6 +16,7 @@ if (args[0] === "exec") {
   // Mirror the real CLI: unknown flags fail, and a folder outside git needs the skip flag.
   if (args.includes("--ask-for-approval") || !args.includes("--skip-git-repo-check")) process.exit(2);
   const prompt = fs.readFileSync(0, "utf8");
+  if (prompt.includes("Count forever")) return setInterval(() => {}, 1000);
   const version = prompt.includes("Add a phone number") ? 2 : 1;
   fs.writeFileSync("result.txt", "version " + version);
   console.log("Stand-in finished version " + version + ".");
@@ -71,4 +72,18 @@ await visit(async page => {
   assert.equal(work.state, "accepted");
   assert.match(work.deliveries[0].content, /Stand-in finished version 2/);
   console.log("PASS: the accepted delivery is the employee's plain answer");
+
+  await page.getByRole("button", {name:"3D world", exact:true}).click();
+  await page.getByRole("button", {name:"Give work", exact:true}).click();
+  await give.getByRole("combobox", {name:/^To/}).selectOption({label:"Asha · head of Operations"});
+  await give.getByLabel("What needs doing").fill("Count forever.");
+  await give.getByRole("button", {name:"Give work to Asha"}).click();
+  const running = () => ipc(page, "connectivity_execution_history", {worldId}).then(r => r.filter(x => x.status === "running").length);
+  for (let i = 0; i < 60 && !await running(); i++) await page.waitForTimeout(500);
+  assert.equal(await running(), 1);
+  await page.getByRole("button", {name:"Stop", exact:true}).click();
+  await page.getByText("You stopped it before it finished.", {exact:false}).waitFor();
+  assert.equal(await running(), 0);
+  await page.getByRole("button", {name:"Try again", exact:true}).waitFor();
+  console.log("PASS: Stop ends the run and offers to try again");
 });
