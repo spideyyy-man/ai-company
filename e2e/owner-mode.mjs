@@ -16,6 +16,7 @@ if (args[0] === "exec") {
   // Mirror the real CLI: unknown flags fail, and a folder outside git needs the skip flag.
   if (args.includes("--ask-for-approval") || !args.includes("--skip-git-repo-check")) process.exit(2);
   const prompt = fs.readFileSync(0, "utf8");
+  if (prompt.includes("Reply with ONLY a JSON array")) return console.log('[{"assignee":"Asha","title":"Draft the guide","brief":"Write the draft."},{"assignee":"Noor","title":"Check the guide","brief":"Proofread it."}]');
   if (prompt.includes("Count forever")) return setInterval(() => {}, 1000);
   const version = prompt.includes("Add a phone number") ? 2 : 1;
   fs.writeFileSync("result.txt", "version " + version);
@@ -86,6 +87,31 @@ await visit(async page => {
   assert.equal(await running(), 0);
   await page.getByRole("button", {name:"Try again", exact:true}).waitFor();
   console.log("PASS: Stop ends the run and offers to try again");
+
+  // Teamwork: the lead proposes, the owner approves, teammates run in turn, results wait in Approvals.
+  await page.getByRole("button", {name:"Hire", exact:true}).click();
+  await hire.getByLabel("Name", {exact:true}).fill("Noor");
+  await hire.getByLabel("Job", {exact:true}).fill("Editor");
+  await hire.getByRole("combobox", {name:/^Department/}).selectOption({label:"Operations"});
+  await hire.getByRole("button", {name:"Hire Noor"}).click();
+  await page.getByText("Noor joined Operations and can take work now.").waitFor();
+  await page.getByRole("button", {name:"Give work", exact:true}).click();
+  await give.getByRole("combobox", {name:/^To/}).selectOption({label:"Asha · head of Operations"});
+  await give.getByLabel("What needs doing").fill("Make a visitor guide.");
+  const before = (await ipc(page, "campus_snapshot", {worldId, previous:null})).board.length;
+  await give.getByRole("button", {name:/^Plan it as a team/}).click();
+  const proposed = page.getByRole("region", {name:"Proposed plan"});
+  await proposed.getByRole("button", {name:"Approve and start 2 tasks"}).waitFor();
+  assert.equal((await ipc(page, "campus_snapshot", {worldId, previous:null})).board.length, before, "nothing is created before approval");
+  await proposed.getByRole("button", {name:"Approve and start 2 tasks"}).click();
+  await page.getByRole("button", {name:"Approvals · 2", exact:true}).waitFor();
+  await page.getByRole("button", {name:"Approvals · 2", exact:true}).click();
+  const approvals = page.getByRole("complementary", {name:"Approvals"});
+  await approvals.getByRole("button", {name:"Accept", exact:true}).first().click();
+  await page.getByRole("button", {name:"Approvals · 1", exact:true}).waitFor();
+  if (process.env.E2E_WEBGL) await page.screenshot({path:path.join(scratch, "approvals.png")});
+  await approvals.getByRole("button", {name:"Close", exact:true}).click();
+  console.log("PASS: a lead's plan runs after approval and results wait in one list");
 
   // Setup inside the world: add a company from the map, then arrive at its Reception.
   await page.getByRole("button", {name:"World", exact:true}).click();

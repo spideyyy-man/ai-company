@@ -51,3 +51,10 @@
 .reception header h4{margin:0}
 .reception nav{display:flex;gap:6px;flex-wrap:wrap}
 .reception nav button[aria-pressed=true]{background:#cfac73;color:#17262d}
+.hq-stage .drawer{position:absolute;z-index:6;top:12px;right:12px;width:min(420px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;box-sizing:border-box;align-content:start;padding:14px;border:2px solid #cfac73;border-radius:12px;background:#152226f7;box-shadow:0 18px 50px #000a}
+.approvals article{display:grid;gap:8px;border-top:1px solid #cfac7340;padding-top:10px}
+.approvals h5{margin:0;font-size:1rem}
+.approvals pre,.team-plan textarea{white-space:pre-wrap;max-height:14em;overflow:auto}
+.team-plan ol{display:grid;gap:12px;padding-left:1.2rem;margin:0}
+.team-plan li{display:grid;gap:6px}
+.team-plan{display:grid;gap:8px;border-top:1px solid #cfac7340;padding-top:10px}

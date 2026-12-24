@@ -6,7 +6,7 @@ import { Building2, UsersRound, Landmark, ClipboardList, History as HistoryIcon,
 import { ExecutionHistory } from "./ExecutionHistory";
 import { executionSessions } from "../executionSession";
 import { errorMessage } from "../api";
-import { WorkDesk, type Work } from "./WorkDesk";
+import { ReviewCard, WorkDesk, type Work } from "./WorkDesk";
 import "./Workforce.css";
 import "./PeopleDirectory.css";
 import "./Connectivity.css";
@@ -160,7 +160,10 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
       {...{worldId,employees,board}} workId={runs?.workId} employeeId={runs?.employeeId} runId={runs?.runId}
       onWork={runLinks.work} onEmployee={runLinks.employee} onClearFilter={()=>navigate("Runs")}/>}
     {!roster&&!error&&<p role="status">Opening organisation…</p>}
-    {roster&&section==="3D world"&&<><div className="pw-bar"><label>View department<select aria-label="View department" value={origin?.id??""} onChange={e=>setHallDept(e.target.value)}><option value="">Whole company</option>{activeDepts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div><Suspense fallback={<p>Loading hall…</p>}><Hall connectAI={<QuickConnect worldId={worldId}/>} setupRoom={roomSetup} heads={roster.heads??[]} projectCount={projectCount} archived={archived} giveWork={giveWork} quickHire={quickHire} renderDepartmentDesk={departmentId=><WorkDesk worldId={worldId} departmentId={departmentId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} desk={<WorkDesk worldId={worldId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} employees={employees} departments={activeDepts} dept={origin?.id??""} board={board} onDept={setHallDept} onSelect={id=>{select(id,true);sectionTo("People")}}/></Suspense></>}
+    {roster&&section==="3D world"&&<><div className="pw-bar"><label>View department<select aria-label="View department" value={origin?.id??""} onChange={e=>setHallDept(e.target.value)}><option value="">Whole company</option>{activeDepts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div><Suspense fallback={<p>Loading hall…</p>}><Hall approvals={<section className="approvals" aria-label="Waiting for your approval">{board.filter(w=>w.state==="review"&&w.deliveries.length).map(w=><article key={w.id}><h5>{w.title}</h5>
+      <details><summary>Read the result (version {w.deliveries[0].version})</summary><pre>{w.deliveries[0].content}</pre></details>
+      {!archived&&<ReviewCard work={w} {...{worldId,employees,busy,act}}/>}</article>)}
+      {!board.some(w=>w.state==="review"&&w.deliveries.length)&&<p>Nothing is waiting. Finished work appears here for you to accept or send back.</p>}</section>} connectAI={<QuickConnect worldId={worldId}/>} setupRoom={roomSetup} heads={roster.heads??[]} projectCount={projectCount} archived={archived} giveWork={giveWork} quickHire={quickHire} renderDepartmentDesk={departmentId=><WorkDesk worldId={worldId} departmentId={departmentId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} desk={<WorkDesk worldId={worldId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} employees={employees} departments={activeDepts} dept={origin?.id??""} board={board} onDept={setHallDept} onSelect={id=>{select(id,true);sectionTo("People")}}/></Suspense></>}
     {section==="AI connections"&&<Connections worldId={worldId}/>}
     {roster&&section==="Departments"&&<>
       <div className="people-title"><h4>Departments</h4><span>{activeDepts.length} active</span></div>
