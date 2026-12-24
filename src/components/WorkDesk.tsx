@@ -24,7 +24,7 @@ function QuickReview({work,owner,busy,decide,restart}:{work:Work;owner:string;bu
     <div className="quick-review-actions"><button className="primary-btn" disabled={busy} onClick={()=>void decide("accept","The owner accepted this version.")}>Accept</button>
     <label>Or tell {owner} what to change<textarea rows={2} maxLength={1500} value={note} onChange={e=>setNote(e.target.value)}/></label>
     <button disabled={busy||!note.trim()} onClick={()=>{const text=note.trim();void decide("revise",text,()=>restart(text))}}>Send back to {owner}</button></div>
-    <small>Or use the detailed review below to judge each check separately.</small></section>;
+    </section>;
 }
 /** One-press approval of the latest result, used by the work desk and the approvals list. */
 export function ReviewCard({worldId,work:w,employees,busy,act}:{worldId:string;work:Work;employees:Employee[];busy:boolean;act:DeskAction}){
@@ -126,13 +126,13 @@ export function WorkDesk({worldId,projects,employees,board,archived,busy,act,dep
       {canExecute&&w.state==="review"&&<button className="secondary-btn" disabled={busy} onClick={()=>void act("palace_local_draft",{id:w.id,revision:w.revision},"Local model draft ready for review.")}>Draft with owner's local model</button>}
       {canExecute&&w.state==="review"&&<details><summary>Use an external AI provider</summary><p>Send the project snapshot, assignment details including input references, acceptance criteria and employee instructions to the provider configured for the owner. The provider may charge your API account.</p><button disabled={busy} onClick={()=>void act("palace_local_draft",{id:w.id,revision:w.revision,allowCloud:true},"Provider draft ready for review.")}>Send brief to configured provider</button></details>}
       {canAct&&w.state==="review"&&!!w.deliveries.length&&<ReviewCard work={w} {...{worldId,employees,busy,act}}/>}
-      {canAct&&w.state==="review"&&<form key={`${w.id}-${w.revision}`} onSubmit={e=>{e.preventDefault();const form=new FormData(e.currentTarget);const criteria=w.criteria.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);void action(w,String(form.get("decision")),{note:String(form.get("note")??""),deliveryVersion:Number(form.get("deliveryVersion")),criterionEvidence:criteria.map((_,i)=>({outcome:String(form.get(`outcome-${i}`)??""),evidence:String(form.get(`evidence-${i}`)??"")}))})}}><fieldset disabled={busy||!w.deliveries.length}><legend>Review artifact</legend>
+      {canAct&&w.state==="review"&&<details className="detailed-review"><summary>Review each check separately</summary><form key={`${w.id}-${w.revision}`} onSubmit={e=>{e.preventDefault();const form=new FormData(e.currentTarget);const criteria=w.criteria.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);void action(w,String(form.get("decision")),{note:String(form.get("note")??""),deliveryVersion:Number(form.get("deliveryVersion")),criterionEvidence:criteria.map((_,i)=>({outcome:String(form.get(`outcome-${i}`)??""),evidence:String(form.get(`evidence-${i}`)??"")}))})}}><fieldset disabled={busy||!w.deliveries.length}><legend>Review artifact</legend>
         <label>Artifact version<select name="deliveryVersion" required>{w.deliveries.slice(0,1).map(d=><option key={d.version} value={d.version}>Artifact v{d.version}</option>)}</select></label>
         <p>Record your assessment for each criterion. One line in the assignment is treated as one criterion.</p>
         {w.criteria.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map((criterion,i)=><fieldset key={i}><legend>{criterion}</legend><label>Assessment<select name={`outcome-${i}`} defaultValue="" required><option value="" disabled>Choose an assessment</option><option value="met">Met</option><option value="unmet">Not met</option></select></label><label>Evidence<textarea name={`evidence-${i}`} maxLength={1500} required/></label></fieldset>)}
         <label>Review against criteria<textarea name="note" maxLength={1500} required/></label>
         <label>Decision<select name="decision"><option value="accept">{current&&stages.some(s=>s.state==="waiting")?"Approve and send to next department":"Accept delivery"}</option><option value="revise">Request revision</option></select></label>
-        <button>Submit review</button></fieldset></form>}
+        <button>Submit review</button></fieldset></form></details>}
       {canAct&&["held","ready"].includes(w.state)&&<details><summary>Hand off assignment</summary>
         <form onSubmit={e=>{const f=data(e);void action(w,"handoff",{owner:f.owner,contributor:f.contributor||null})}}><fieldset disabled={busy||!eligible.length}>
           <label>New owner<select name="owner">{options}</select></label><label>New contributor<select name="contributor"><option value="">None</option>{options}</select></label><button>Confirm handoff</button>

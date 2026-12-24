@@ -1,15 +1,15 @@
 :root {
   color-scheme:dark;
   --canvas:#101216; --surface-1:#181b20; --surface-2:#20242a; --surface-3:#282d35;
-  --border:#343941; --border-strong:#535c68;
+  --border:#343941; --border-strong:#6f7a89;
   --text-1:#f1f4f8; --text-2:#c0c7d1; --text-3:#a4adba;
   --accent:#94c6ff; --accent-strong:#74b2fa; --accent-text:#acd4ff; --on-accent:#0d2238;
   --danger:#ff9e9e; --warning:#eac480; --success:#8ddcb0; --focus:#a8d3ff;
   --panel:var(--surface-1); --text:var(--text-1);
   --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px; --space-6:24px; --space-8:32px;
   --radius-sm:6px; --radius:8px; --radius-lg:12px;
-  --display:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;
-  --mono:Consolas,ui-monospace,monospace;
+  --display:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --mono:"Cascadia Mono",Consolas,ui-monospace,monospace;
   --motion:130ms ease-out;
   font:normal 15px/1.5 var(--display);
   background:var(--canvas); color:var(--text);
@@ -22,6 +22,7 @@ h1,h2,h3,h4,h5 {line-height:1.28;letter-spacing:-.015em;font-weight:600}
 h1 {font-size:23px}
 h2 {font-size:21px}
 h3 {font-size:17px}
+h4,h5 {font-size:16px}
 small {font-size:13px;color:var(--text-3)}
 a {color:var(--accent-text)}
 button,input,textarea,select {

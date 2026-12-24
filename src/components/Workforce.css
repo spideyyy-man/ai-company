@@ -3,7 +3,7 @@
 .pw-inline {justify-content:flex-start;align-items:end}
 .pw-heading h3,.pw-inspector h4,.pw-desk h4 {font:650 19px var(--display)}
 .pw-nav,.pw-actions {display:flex;gap:8px;flex-wrap:wrap}
-.pal-workforce button:not(.primary-btn):not(.text-btn) {border:1px solid var(--border-strong);background:var(--surface-3);border-radius:8px;padding:8px 12px;color:var(--text-1)}
+.pal-workforce :where(button:not(.primary-btn,.text-btn,.danger-btn)) {border:1px solid var(--border-strong);background:var(--surface-3);border-radius:8px;padding:8px 12px;color:var(--text-1)}
 .pw-nav button {display:inline-flex;align-items:center;gap:7px}
 .pw-nav button[aria-pressed=true] {border-color:var(--accent-strong)!important;color:var(--accent-text)!important}
 .pw-directory,.pal-workforce fieldset.pw-form {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
@@ -19,13 +19,13 @@
 .station-roster .pw-person small{color:#f1cf9e}
 .pw-assignment {padding:16px;border:1px solid var(--border);border-radius:10px}
 .pw-assignment header h5 {font-size:15px}.pw-assignment header span {color:var(--accent-text);text-transform:capitalize}
-.pw-assignment pre {white-space:pre-wrap;font:12px/1.65 var(--mono,monospace);padding:12px;background:var(--surface-1);overflow-wrap:anywhere}
+.pw-assignment pre {white-space:pre-wrap;font:13px/1.65 var(--mono,monospace);padding:12px;background:var(--surface-1);overflow-wrap:anywhere}
 .pw-assignment>button,.pal-workforce>.text-btn {justify-self:start}
 .pal-viewport {height:clamp(275px,46vh,500px);border-radius:12px;overflow:hidden;background:#172733}
 .pal-hall-caption {padding-block:8px;font-size:12px;color:var(--text-2)}
 
 .office-sign{background:#182a30;color:#f5e2c7;border:1px solid #988360;padding:.24rem .65rem;border-radius:4px;font:600 13px/1.3 "Segoe UI",sans-serif;box-shadow:0 2px 10px #0007}.office-sign:focus-visible{outline:2px solid white}
-.pal-viewport{height:clamp(370px,65vh,800px);margin:10px 0}.office-expanded{position:fixed;inset:0;z-index:100;overflow:auto;padding:16px;background:#151d22}.office-expanded .pal-viewport{height:76vh}.pal-viewport canvas{touch-action:none}.pal-hall .pw-inspector{max-height:50vh;overflow:auto}
+.pal-viewport{height:clamp(420px,calc(100vh - 220px),900px);margin:10px 0}.office-expanded{position:fixed;inset:0;z-index:100;overflow:auto;padding:16px;background:#151d22}.office-expanded .pal-viewport{height:76vh}.pal-viewport canvas{touch-action:none}.pal-hall .pw-inspector{max-height:50vh;overflow:auto}
 .campus-toolbar{align-items:center;position:relative;background:#193936;padding:8px;border:1px solid #57716a;border-radius:12px}
 .pal-workforce .campus-toolbar button:not(.primary-btn){background:#234642;color:#fff5e0;border:1px solid #607b71;font-size:14px}
 .campus-atlas{position:relative}.campus-map{position:absolute;z-index:8;top:calc(100% + 8px);left:0;width:min(380px,78vw);height:clamp(310px,44vh,510px);border:1px solid #d5be94;box-shadow:0 12px 30px #10221988;border-radius:8px;background:linear-gradient(90deg,#718575 0 47%,#c4b79d 47% 53%,#718575 53% 80%,#568c91 86%);overflow:auto}
@@ -65,6 +65,12 @@
 .quick-review h5{margin:0;font-size:1rem}
 .quick-review-actions{display:flex;gap:.6rem;align-items:end;flex-wrap:wrap}
 .quick-review-actions label{flex:1;min-width:14rem}
-.quick-connect-commands{display:flex;gap:.6rem;align-items:flex-start}
-.quick-connect-commands input{width:auto;margin-top:.25rem}
+.pal-workforce label.quick-connect-commands{display:grid;grid-template-columns:auto 1fr;gap:.6rem;align-items:start;justify-items:start}
+label.quick-connect-commands input{width:auto;margin-top:.3rem}
 .quick-connect-commands small{display:block;opacity:.75}
+/* Only the main actions stand out; places to visit stay quiet. */
+.pal-hall .campus-toolbar>button:not(.primary-btn){background:transparent;border-color:transparent}
+.pal-hall .campus-toolbar>button:not(.primary-btn):hover{border-color:var(--border-strong)}
+.drawer p,.reception p{max-width:68ch}
+.campus-location span{font-size:13px}
+.pal-hall .hq-path button{min-height:36px}

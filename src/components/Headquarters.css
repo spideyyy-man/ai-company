@@ -58,3 +58,4 @@
 .team-plan ol{display:grid;gap:12px;padding-left:1.2rem;margin:0}
 .team-plan li{display:grid;gap:6px}
 .team-plan{display:grid;gap:8px;border-top:1px solid #cfac7340;padding-top:10px}
+.hq-stage .drawer>button:first-child{justify-self:end}

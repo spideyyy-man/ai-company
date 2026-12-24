@@ -44,8 +44,6 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
  const company=navigation?.current;
  const [reception,setReception]=useState<""|"ai"|"teams"|"people">(()=>company&&awaitingSetup.has(company.id)?"ai":"");
  useEffect(()=>{if(company)awaitingSetup.delete(company.id)},[company?.id]);
- // Reception floats over the 3D view, so bring the view on screen with it.
- useEffect(()=>{if(reception)document.querySelector(".hq-stage")?.scrollIntoView({block:"nearest"})},[!!reception]);
  const openReception=connectAI&&!archived?()=>{if(document.pointerLockElement)document.exitPointerLock();setAssign("");setHiring(null);setSetup(null);setInbox(false);setReception("ai")}:undefined;
  function openInbox(){if(document.pointerLockElement)document.exitPointerLock();setAssign("");setHiring(null);setSetup(null);setReception("");show(false);setInbox(true)}
  const [building,setBuilding]=useState<"loading"|"ready"|"failed">("loading");
@@ -53,6 +51,16 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
  const [directory,openDirectory]=useState(false);
  const [liftLevel,setLiftLevel]=useState(0);
  const viewport=useRef<HTMLDivElement>(null);
+ // A panel floats over the 3D view: bring it on screen, focus it, and give focus back on close.
+ const openPanel=reception?"reception":inbox?"inbox":assign?"assign":hiring!==null?"hiring":setup!==null?"setup":"";
+ useEffect(()=>{
+   if(!openPanel)return;
+   const before=document.activeElement as HTMLElement|null;
+   const stage=viewport.current?.closest(".hq-stage")??document.querySelector(".hq-stage");
+   stage?.scrollIntoView({block:"nearest"});
+   stage?.querySelector<HTMLElement>(".drawer button, .reception button")?.focus({preventScroll:true});
+   return ()=>{if(before?.isConnected)before.focus({preventScroll:true})};
+ },[openPanel]);
  const workDesk=useRef<HTMLElement>(null);
  function boardFor(id:string){
    if(document.pointerLockElement)document.exitPointerLock();
@@ -126,16 +134,6 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
    {(inside||department)&&<span>{(inside??department)?.name}</span>}
    {chosen&&<span>{chosen.name}</span>}
  </nav>
- <div className="pw-actions" aria-label="Camera controls">
-   {floors.length>1&&<label className="hq-lift">Lift <select aria-label="Headquarters floor" value={level} onChange={event=>takeLift(Number(event.target.value))}>
-     {floors.map((_,index)=><option key={index} value={index}>{floorName(index)}</option>)}
-   </select></label>}
-   <label>Camera <select aria-label="Camera" value={mode} onChange={event=>setMode(event.target.value as ViewMode)}>
-     <option value="walk">Walk</option><option value="inspect">Inspect location</option><option value="overview">Campus overview</option>
-   </select></label>
-   <button type="button" onClick={resetCamera}>Reset camera</button>
-   {mode==="walk"&&!lost&&hasWebGL()&&<button type="button" aria-pressed={mouseLocked} onClick={()=>void captureMouse()}>{mouseLocked?"Release mouse":"Capture mouse"}</button>}
- </div>
  {mouseFeedback&&<p role="status">{mouseFeedback}</p>}
  <div className="pw-actions campus-toolbar">{openReception&&<button className="primary-btn" onClick={openReception}>Reception</button>}<button onClick={openInbox}>Approvals · {pending.length}</button><CampusMap level={level} rooms={floor.rooms} end={floor.end} dept={dept} spot={spot} marker={mapMarker} travel={travel} visit={visit}/><button onClick={()=>travel("")}>Arrival overlook</button>{giveWork&&!archived&&<button className="primary-btn" onClick={()=>assignTo(dept?"dept:"+dept:"director")}>Give work</button>}{quickHire&&!archived&&<button onClick={()=>hireInto(dept)}>Hire</button>}{setupRoom&&!archived&&<button onClick={()=>configure(dept)}>{dept?"Set up this room":"Add department"}</button>}<button onClick={()=>visit("director")}>Talk to the director</button><button onClick={()=>visit("review")}>Review room · {pending.length} waiting</button><button onClick={()=>visit("lake")}>Lakeside terrace</button><button aria-pressed={!!sound} onClick={()=>{if(sound)setSound(null);else {const ctx=new AudioContext();void ctx.resume();setSound(ctx)}}}>{sound?"Mute office":"Office sound"}</button><button aria-pressed={wide} onClick={()=>expand(v=>!v)}>{wide?"Exit expanded view":"Expand campus"}</button></div>
  <div className="hq-stage" onKeyDown={e=>{if(e.key==="Escape"&&(assign||inbox||hiring!==null||setup!==null)){e.stopPropagation();setAssign("");setHiring(null);setSetup(null);setInbox(false)}}}>
@@ -168,6 +166,16 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
  </group>
  <OfficeWalk level={level} rooms={floor.rooms} end={floor.end} destination={destination} reset={reset} mode={mode} viewReset={viewReset} mapMarker={mapMarker} onLocation={reached}/>
  </Canvas>{building==="loading"&&<small className="hq-loading" role="status">Loading headquarters…</small>}<div className="campus-location" data-room={inside || department ? "true" : undefined} aria-label="Selected destination"><strong>{location}</strong><span>{department?countLabel(seats.length,"employee"):countLabel(departments.length,"department")+" · "+countLabel(roster.length,"employee")+(projectCount==null?"":" · "+countLabel(projectCount,"project"))} · {countLabel(currentJobs.length,"open assignment")}</span></div></div></Recovery>:<p role="status">3D is unavailable. The office directory is available below.</p>}
+ </div>
+ <div className="pw-actions" aria-label="Camera controls">
+   {floors.length>1&&<label className="hq-lift">Lift <select aria-label="Headquarters floor" value={level} onChange={event=>takeLift(Number(event.target.value))}>
+     {floors.map((_,index)=><option key={index} value={index}>{floorName(index)}</option>)}
+   </select></label>}
+   <label>Camera <select aria-label="Camera" value={mode} onChange={event=>setMode(event.target.value as ViewMode)}>
+     <option value="walk">Walk</option><option value="inspect">Inspect location</option><option value="overview">Campus overview</option>
+   </select></label>
+   <button type="button" onClick={resetCamera}>Reset camera</button>
+   {mode==="walk"&&!lost&&hasWebGL()&&<button type="button" aria-pressed={mouseLocked} onClick={()=>void captureMouse()}>{mouseLocked?"Release mouse":"Capture mouse"}</button>}
  </div>
  <small>{mode==="walk"?"WASD to walk, Shift to move faster, drag to look, and Page Up or Page Down to tilt. Escape releases the mouse.":"Drag to rotate, scroll to zoom, and right-drag to pan. Choose Walk to return to your previous position."}</small>
  {dept?<>{renderDepartmentDesk&&<><button aria-expanded={panel} onClick={()=>show(!panel)}>{panel?"Close department desk":"Open department desk"}</button>{panel&&<section ref={workDesk} tabIndex={-1} className="department-desk" aria-label="Department desk">{renderDepartmentDesk(dept)}</section>}</>}<button onClick={()=>travel("")}>Back to overlook</button>{!seats.length&&<p>This room is empty.{quickHire&&!archived&&<> <button onClick={()=>hireInto(dept)}>Hire someone here</button></>}</p>}<StationRoster key={dept} seats={seats} board={board} onSelect={onSelect}/></>:<div className="pw-actions" role="group" aria-label="Department rooms">{departments.map(d=><button key={d.id} onClick={()=>travel(d.id)}>Enter {d.name} · {countLabel(roster.filter(e=>e.departmentId===d.id).length,"employee")}</button>)}</div>}
