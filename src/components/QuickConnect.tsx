@@ -58,6 +58,6 @@ export function QuickConnect({worldId}: {worldId: string}) {
     {waiting && <button type="button" className="primary-btn" disabled={busy} onClick={() => void confirm()}>I’ve signed in</button>}
     {message && <p role="status">{message}</p>}
     <label className="quick-connect-commands"><input type="checkbox" checked={commands} onChange={e => {allowCommands(worldId, e.target.checked); setCommands(e.target.checked)}}/>
-      <span>Let employees run commands on this computer (needed to build or test software)<small>Off: they read and write files only. On: Claude can run any command as you, without asking.</small></span></label>
+      <span>Let employees run commands on this computer (needed to build or test software)<small>Claude: off, employees only read and write files; on, they can run any command as you, without asking. Codex always runs commands inside its own sandbox.</small></span></label>
   </section>;
 }
