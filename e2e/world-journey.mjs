@@ -42,10 +42,16 @@ export async function walkHeadquarters(page, output) {
     await canvas.focus();
     await page.keyboard.down(key);
     try {
-      await page.waitForFunction(([axis, target, sign]) => {
+      // The page releases the key itself on arrival: a release sent from here lands late and overshoots.
+      await page.waitForFunction(([axis, target, sign, key]) => {
         const data = document.querySelector(".pal-viewport canvas").dataset;
-        return sign * (Number(data.position.split(",")[axis]) - target) >= 0;
-      }, [axis, value, direction], { timeout: 30000 });
+        const arrived = sign * (Number(data.position.split(",")[axis]) - target) >= 0;
+        if (arrived) window.dispatchEvent(new KeyboardEvent("keyup", {key}));
+        return arrived;
+      }, [axis, value, direction, key], { timeout: 30000 }).catch(async error => {
+        console.log("WALKSTOP", key, axis, value, direction, await canvas.evaluate(c => JSON.stringify(c.dataset)));
+        throw error;
+      });
     } finally {
       await page.keyboard.up(key);
     }

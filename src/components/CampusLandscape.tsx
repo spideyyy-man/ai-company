@@ -10,7 +10,7 @@ import {Group,Mesh,MeshBasicMaterial,Object3D,PlaneGeometry,SRGBColorSpace,Textu
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import {useThree} from "@react-three/fiber";
 import {ShorelineKit,bankX} from "./ShorelineKit";
-import {grassSites,grassTufts} from "./forest";
+import {grassSites,grassTufts,slopeSites,type TreeSite} from "./forest";
 const shoreNames=["ShorelineGranite"];
 // "Rock Moss Set 01" (Poly Haven, CC0), simplified in Blender; see docs/campus/ASSET_SOURCES.md.
 const rockNames=["Rock1","Rock2","Rock3","Rock4","Rock5","Rock6"];
@@ -31,22 +31,22 @@ function useForestCards(){
  useEffect(()=>()=>{cards?.broadleaf.dispose();cards?.fir.dispose()},[cards]);
  return cards;
 }
-function ForestCards({cards,trees}:{cards:Cards;trees:[number,number,number,boolean][]}){
+function ForestCards({cards,trees,tint="#d9dccf"}:{cards:Cards;trees:TreeSite[];tint?:string}){
  const meshes=useMemo(()=>(["broadleaf","fir"] as const).map(kind=>{
    const plane=new PlaneGeometry(1,1).translate(0,.5,0);
    const geometry=mergeGeometries([plane,plane.clone().rotateY(Math.PI/2)])!;plane.dispose();
-   const material=new MeshBasicMaterial({map:cards[kind],alphaTest:.5,side:DoubleSide,color:"#d9dccf"});
+   const material=new MeshBasicMaterial({map:cards[kind],alphaTest:.5,side:DoubleSide,color:tint});
    const mine=trees.filter(tree=>tree[3]===(kind==="fir"));
    const mesh=new InstancedMesh(geometry,material,mine.length),pose=new Object3D();
-   mine.forEach(([x,z,h],i)=>{
-     pose.position.set(x,-.09,z);pose.rotation.set(0,(x*3.1+z*1.7)%6.28,0);
+   mine.forEach(([x,z,h,,y=-.09],i)=>{
+     pose.position.set(x,y,z);pose.rotation.set(0,(x*3.1+z*1.7)%6.28,0);
      // Faceted pines were drawn taller than their trunk height; the fir picture is slender, so widen it a little.
      pose.scale.set(h*cardFrame[kind]*(kind==="fir"?1.25:1.1),h*cardFrame[kind]*(kind==="fir"?1.1:1),h*cardFrame[kind]*(kind==="fir"?1.25:1.1));
      pose.updateMatrix();mesh.setMatrixAt(i,pose.matrix);
    });
    mesh.computeBoundingSphere();
    return mesh;
- }),[cards,trees]);
+ }),[cards,trees,tint]);
  useEffect(()=>()=>meshes.forEach(mesh=>{mesh.geometry.dispose();(mesh.material as MeshBasicMaterial).dispose();mesh.dispose()}),[meshes]);
  return <>{meshes.map((mesh,i)=><primitive key={i} object={mesh}/>)}</>;
 }
@@ -232,11 +232,20 @@ export function CampusLandscape({rooms,end}:{rooms:DepartmentPlan[];end:number})
  const forest=useMemo(()=>[...land.userData.trees,...(kit?kitPineSites(end).map(([x,z,s])=>[x,z,5.4*s,true]):[])],[land,kit,end]);
  const grass=useMemo(()=>grassTufts(grassSites(end,z=>bankX(z,end))),[end]);
  useEffect(()=>()=>{grass.geometry.dispose();(grass.material as MeshStandardMaterial).dispose();grass.dispose()},[grass]);
+ const slopes=useMemo(()=>{
+   const source=kit?.getObjectByName("ValleyRidges");
+   if(!source)return [];
+   // Placed exactly as CampusAssets places the ridges.
+   const ridges=source.clone(true);
+   ridges.position.set(0,-.09,end*.34);ridges.rotation.y=-.54;ridges.scale.set(1,1,Math.max(1,(55-end)/86));
+   return slopeSites(ridges);
+ },[kit,end]);
  const length=12-end;
  return <>
  {shore instanceof Mesh&&<ShorelineKit source={shore} end={end}/>}
  {rocks&&<ShoreRocks kit={rocks} stones={land.userData.stones as Point[]}/>}
  {cards&&<ForestCards cards={cards} trees={forest}/>}
+ {cards&&slopes.length>0&&<ForestCards cards={cards} trees={slopes} tint="#9aa592"/>}
  {kit?<CampusAssets kit={kit} end={end} cardPines={Boolean(cards)}/>:campusProps(end).map(prop=><Box key={prop.x+","+prop.z} p={[prop.x,prop.kind==="Bench"?.24:.49,prop.z]} s={[prop.halfX*2,prop.kind==="Bench"?.48:.98,prop.halfZ*2]} c="#776a53"/>)}
  <mesh geometry={land} material={landMaterial}/>
  <primitive object={grass}/>

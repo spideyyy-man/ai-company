@@ -46,3 +46,15 @@ test("a second job on the same project waits, and can be removed from the queue"
   expect(autoRuns.list().find(r => r.workId === "1")?.error).toMatch(/Connect an AI/);
   expect(autoRuns.list().find(r => r.workId === "2")?.error).toMatch(/removed it from the queue/);
 });
+
+test("accepting work starts only the untouched work that was waiting on it", async () => {
+  const {autoRuns, startUnblocked} = await import("./autoWork");
+  const {ipc} = await import("./connectIpc");
+  grants = []; accounts = [];
+  const work = (id: string, over = {}) => ({id, title: id, project: "p-" + id, owner: "e", state: "ready", deliveries: [], blockedBy: [], details: {dependencies: ["first"]}, ...over});
+  vi.mocked(ipc).mockResolvedValueOnce({board: [work("next"), work("still-blocked", {blockedBy: ["x"]}), work("unrelated", {details: {dependencies: []}}), work("redone", {deliveries: [1]})]});
+  await startUnblocked("w", "first", [{id: "e", name: "E", status: "active"}]);
+  const started = autoRuns.list().map(r => r.workId);
+  expect(started).toContain("next");
+  for (const id of ["still-blocked", "unrelated", "redone"]) expect(started).not.toContain(id);
+});

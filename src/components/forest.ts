@@ -1,4 +1,5 @@
-import {BufferGeometry,Color,DoubleSide,Float32BufferAttribute,InstancedMesh,Mesh,MeshStandardMaterial,Object3D} from "three";
+import {BufferGeometry,Color,DoubleSide,Float32BufferAttribute,InstancedMesh,Mesh,MeshStandardMaterial,Object3D,Vector3} from "three";
+import {MeshSurfaceSampler} from "three/addons/math/MeshSurfaceSampler.js";
 
 /** Covers the bare ridge model in clumped tree canopy, meadow clearings and rock, all in world space. */
 export function forestMaterial(){
@@ -63,3 +64,29 @@ export function grassSites(end:number,bank:(z:number)=>number){
 }
 
 export const reforest=(ridges:Object3D,material:MeshStandardMaterial)=>ridges.traverse(object=>{if(object instanceof Mesh)object.material=material});
+
+export type TreeSite=[x:number,z:number,height:number,fir:boolean,y?:number];
+
+/** Trees standing on the slopes, in clumps, so the hill outlines are ragged rather than smooth. */
+export function slopeSites(ridges:Object3D,count=4200){
+  const sites:TreeSite[]=[];
+  let seed=311;
+  const random=()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+  const point=new Vector3();
+  ridges.updateMatrixWorld(true);
+  ridges.traverse(object=>{
+    if(!(object instanceof Mesh))return;
+    const sampler=new MeshSurfaceSampler(object);
+    // Present in three.js, missing from its type definitions.
+    (sampler as unknown as {setRandomGenerator(next:()=>number):void}).setRandomGenerator(random);sampler.build();
+    for(let i=0;i<count*6&&sites.length<count;i++){
+      sampler.sample(point);point.applyMatrix4(object.matrixWorld);
+      // Below the rocky tops, and only inside stands so clearings stay open.
+      if(point.y<.5||point.y>21||Math.sin(point.x*.16)+Math.sin(point.z*.13+point.x*.07)<.15)continue;
+      // Sunk by most of a trunk: seen from far off, a bare stem reads as a floating crown.
+      const height=1.7+random()*2;
+      sites.push([point.x,point.z,height,random()<.72,point.y-height*.42]);
+    }
+  });
+  return sites;
+}

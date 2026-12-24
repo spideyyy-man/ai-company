@@ -142,3 +142,14 @@ function createAutoRuns() {
   };
 }
 export const autoRuns = createAutoRuns();
+
+type Waiting = {id: string; title: string; project: string; owner: string; state: string; blockedBy?: string[]; deliveries: unknown[]; details?: {dependencies: string[]} | null};
+/** Starts untouched work whose last prerequisite was just accepted. */
+export async function startUnblocked(worldId: string, acceptedId: string, people: {id: string; name: string; status: string}[]) {
+  const {board} = await ipc<{board: Waiting[]}>("campus_snapshot", {worldId, previous: null});
+  for (const work of board) {
+    const who = people.find(p => p.id === work.owner && p.status === "active");
+    if (who && work.state === "ready" && !work.deliveries.length && !work.blockedBy?.length && work.details?.dependencies.includes(acceptedId))
+      void autoRuns.start(worldId, work, who);
+  }
+}

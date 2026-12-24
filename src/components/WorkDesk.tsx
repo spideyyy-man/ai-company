@@ -1,5 +1,5 @@
 import {AssignmentContract,checkedContract,ContractFields} from "./AssignmentContract.tsx";
-import {autoRuns} from "../autoWork";
+import {autoRuns,startUnblocked} from "../autoWork";
 import {blockers,type AssignmentDetails} from "./assignmentContract";
 import { ExecutionDesk } from './ExecutionDesk';
 import {StagePlanner} from "./StagePlanner";
@@ -30,7 +30,7 @@ function QuickReview({work,owner,busy,decide,restart}:{work:Work;owner:string;bu
 export function ReviewCard({worldId,work:w,employees,busy,act}:{worldId:string;work:Work;employees:Employee[];busy:boolean;act:DeskAction}){
   return <QuickReview key={"q"+w.id+w.revision} work={w} busy={busy} owner={employees.find(e=>e.id===w.owner)?.name??"The employee"}
     decide={(kind,note,after)=>act("palace_work_action",{id:w.id,action:{kind,revision:w.revision,note,deliveryVersion:w.deliveries[0].version,
-      criterionEvidence:w.criteria.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map(()=>({outcome:kind==="accept"?"met":"unmet",evidence:note}))}},kind==="accept"?"Accepted. Nice work.":"Sent back.",after)}
+      criterionEvidence:w.criteria.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map(()=>({outcome:kind==="accept"?"met":"unmet",evidence:note}))}},kind==="accept"?"Accepted. Nice work.":"Sent back.",kind==="accept"?()=>void startUnblocked(worldId,w.id,employees).catch(()=>{}):after)}
     restart={note=>{const who=employees.find(e=>e.id===w.owner);if(who)void autoRuns.start(worldId,{id:w.id,title:w.title,project:w.project},who,note)}}/>;
 }
 export function WorkDesk({worldId,projects,employees,board,archived,busy,act,departments=[],departmentId,links,focusedId}:{links?:CrossLinks;focusedId?:string;worldId:string;departmentId?:string;departments?:{id:string;name:string}[];projects:{id:string;name:string;folder?:string|null}[];employees:Employee[];board:Work[];archived:boolean;busy:boolean;act:DeskAction}){
