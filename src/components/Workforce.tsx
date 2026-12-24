@@ -12,6 +12,7 @@ import "./PeopleDirectory.css";
 import "./Connectivity.css";
 import {HiringGuide} from "./HiringGuide";
 import {GiveWork} from "./GiveWork";
+import {RoomSetup} from "./RoomSetup";
 import {QuickHire} from "./QuickHire";
 import {roleCoverage} from "../hiringGuide";
 import { EmployeeSkills } from "./EmployeeSkills";
@@ -89,6 +90,7 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
     finally{pending.current=false;setBusy(false)}
   }
   const giveWork=(to?:string)=><GiveWork key={to} worldId={worldId} departments={activeDepts} {...{projects,employees,board,busy,run,to}} heads={roster?.heads} onProject={onProjectsChanged}/>;
+  const roomSetup=(departmentId?:string)=><RoomSetup key={departmentId??"new"} worldId={worldId} departments={departments} heads={roster?.heads??[]} {...{employees,busy,run,departmentId}}/>;
   const quickHire=(departmentId?:string)=><QuickHire key={departmentId} worldId={worldId} departments={activeDepts} {...{employees,busy,run,departmentId}}/>;
   function select(id:string|null, viaHall=false){markHall(viaHall);choose(id);editing(false);changeState("");fail("");setNotice("")}
   const anchor=useRef<HTMLDivElement>(null);
@@ -145,10 +147,11 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
       {...{worldId,employees,board}} workId={runs?.workId} employeeId={runs?.employeeId} runId={runs?.runId}
       onWork={runLinks.work} onEmployee={runLinks.employee} onClearFilter={()=>navigate("Runs")}/>}
     {!roster&&!error&&<p role="status">Opening organisation…</p>}
-    {roster&&section==="3D world"&&<><div className="pw-bar"><label>View department<select aria-label="View department" value={origin?.id??""} onChange={e=>setHallDept(e.target.value)}><option value="">Whole company</option>{activeDepts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div><Suspense fallback={<p>Loading hall…</p>}><Hall heads={roster.heads??[]} projectCount={projectCount} archived={archived} giveWork={giveWork} quickHire={quickHire} renderDepartmentDesk={departmentId=><WorkDesk worldId={worldId} departmentId={departmentId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} desk={<WorkDesk worldId={worldId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} employees={employees} departments={activeDepts} dept={origin?.id??""} board={board} onDept={setHallDept} onSelect={id=>{select(id,true);sectionTo("People")}}/></Suspense></>}
+    {roster&&section==="3D world"&&<><div className="pw-bar"><label>View department<select aria-label="View department" value={origin?.id??""} onChange={e=>setHallDept(e.target.value)}><option value="">Whole company</option>{activeDepts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div><Suspense fallback={<p>Loading hall…</p>}><Hall setupRoom={roomSetup} heads={roster.heads??[]} projectCount={projectCount} archived={archived} giveWork={giveWork} quickHire={quickHire} renderDepartmentDesk={departmentId=><WorkDesk worldId={worldId} departmentId={departmentId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} desk={<WorkDesk worldId={worldId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} employees={employees} departments={activeDepts} dept={origin?.id??""} board={board} onDept={setHallDept} onSelect={id=>{select(id,true);sectionTo("People")}}/></Suspense></>}
     {section==="AI connections"&&<Connections worldId={worldId}/>}
     {roster&&section==="Departments"&&<>
       <div className="people-title"><h4>Departments</h4><span>{activeDepts.length} active</span></div>
+      {!archived&&roomSetup()}
       {!archived&&<form className="pw-inline people-create" onSubmit={e=>{const name=values(e).name; const form=e.currentTarget;
         void act("palace_create_department",{id:deptId.current,name},"Department created.",()=>{deptId.current=crypto.randomUUID();form.reset()})}}>
         <label>Department name<input required maxLength={100} name="name"/></label><button className="primary-btn" disabled={busy}>Create department</button></form>}

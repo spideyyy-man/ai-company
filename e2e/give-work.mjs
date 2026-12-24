@@ -62,4 +62,17 @@ await visit(async page => {
   const roster = await ipc(page, "palace_roster", {worldId});
   assert.equal(roster.heads.length, 1);
   console.log("PASS: an employee can be made department head");
+
+  // One click opens a staffed department.
+  await page.getByRole("button", {name:"Departments", exact:true}).click();
+  const before = (await ipc(page, "palace_roster", {worldId})).employees.length;
+  await page.getByRole("button", {name:/^Marketing with a marketing specialist/}).click();
+  await page.getByText(/^Marketing is open\. .+ \(Marketing specialist\) started working there\.$/).waitFor();
+  const opened = await ipc(page, "palace_roster", {worldId});
+  const marketing = opened.departments.find(d => d.name === "Marketing");
+  assert.ok(marketing, "Marketing department exists");
+  assert.equal(opened.employees.length, before + 1);
+  assert.equal(opened.employees.find(e => e.departmentId === marketing.id)?.status, "active");
+  assert.equal(await page.getByRole("button", {name:/^Marketing with/}).count(), 0, "Used templates are no longer offered");
+  console.log("PASS: a department template opens a room with a working first employee");
 });

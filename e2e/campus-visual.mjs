@@ -137,6 +137,14 @@ try{
      const give=page.getByRole("region",{name:"Give work"});
      await give.screenshot({path:path.join(output,"give-work.png")});
      assert.ok(await give.getByRole("option",{name:/Mira Shah · head of Backend Engineering/}).count(),"department head offered");
+     await page.getByRole("button",{name:"Add department",exact:true}).click();
+     const setup=page.getByRole("region",{name:"Add a department"});
+     await setup.screenshot({path:path.join(output,"add-department.png")});
+     assert.equal(await setup.getByRole("button",{name:/^Backend Engineering/}).count(),0);
+     assert.ok(await setup.getByRole("button",{name:/^Marketing with/}).count(),"templates offered");
+     await page.getByRole("button",{name:"Headquarters lobby",exact:true}).click();
+     await settle();await page.waitForTimeout(3000);
+     await snap("lobby");
      await page.getByRole("button",{name:/^Enter Backend Engineering/}).click();
      await settle();await page.waitForTimeout(4000);
      await snap("department");

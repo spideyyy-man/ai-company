@@ -44,11 +44,11 @@ function release(model:Group) {
 
 type Props={
  name:string; accent:string; floors:{rooms:DepartmentPlan[]}[];
- onDirector:()=>void; onDirectory:()=>void;
+ onDirector:()=>void; onDirectory:()=>void; onPlanner?:()=>void;
  onLoad:(state:"ready"|"failed")=>void;
 };
 
-export function Headquarters({name,accent,floors,onDirector,onDirectory,onLoad}:Props){
+export function Headquarters({name,accent,floors,onDirector,onDirectory,onLoad,onPlanner}:Props){
  const [model,setModel]=useState<Group>();
  const {gl}=useThree();
 
@@ -120,6 +120,13 @@ export function Headquarters({name,accent,floors,onDirector,onDirectory,onLoad}:
      <mesh rotation-x={-Math.PI/2} position-y={.012}><ringGeometry args={[.42,.5,48]}/><meshBasicMaterial color={accent} toneMapped={false}/></mesh>
      <Print lines={["Director","Talk or give work  ↗"]} y={2.08} z={0} w={1.25} h={.34} bg="#254342"/>
    </group>
+   {onPlanner&&<group position={[2.85,0,5.75]} rotation-y={.7} onClick={e=>{e.stopPropagation();onPlanner();}}>
+     {/* Office planning lectern: the in-world way to add departments. */}
+     <mesh position-y={.5} castShadow><boxGeometry args={[.5,1,.36]}/><meshStandardMaterial color="#5b4a3a" roughness={.8}/></mesh>
+     <mesh position={[0,1.06,.04]} rotation-x={-.45}><boxGeometry args={[.72,.04,.5]}/><meshStandardMaterial color="#d0c0a1"/></mesh>
+     <mesh rotation-x={-Math.PI/2} position-y={.012}><ringGeometry args={[.42,.5,48]}/><meshBasicMaterial color={accent} toneMapped={false}/></mesh>
+     <Print lines={["Plan your office","+ Add a department  ↗"]} y={1.62} z={0} w={1.4} h={.38} bg="#254342"/>
+   </group>}
    <group onClick={e=>{e.stopPropagation();onDirectory();}}>
      <Print lines={[floors.length>1?"Directory   /   Lift":"Directory   /   Ground floor",...(directory.length?directory:["No departments yet"])]} x={4.9} y={1.85} z={5.333} w={3.34} h={1.46}/>
    </group>
