@@ -65,3 +65,6 @@
 .quick-review h5{margin:0;font-size:1rem}
 .quick-review-actions{display:flex;gap:.6rem;align-items:end;flex-wrap:wrap}
 .quick-review-actions label{flex:1;min-width:14rem}
+.quick-connect-commands{display:flex;gap:.6rem;align-items:flex-start}
+.quick-connect-commands input{width:auto;margin-top:.25rem}
+.quick-connect-commands small{display:block;opacity:.75}

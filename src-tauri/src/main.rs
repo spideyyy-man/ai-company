@@ -95,7 +95,10 @@ fn palace_archive_world(
     archived: bool,
     db: State<Db>,
 ) -> R<palace::World> {
-    with(&db, |c| palace::set_archived(c, &id, revision, archived))
+    with(&db, |c| {
+        if archived { connectivity::ensure_nothing_running(c, &id, None)?; }
+        palace::set_archived(c, &id, revision, archived)
+    })
 }
 #[tauri::command]
 fn palace_world_history(id: String, db: State<Db>) -> R<Vec<palace::World>> {
@@ -127,8 +130,9 @@ fn company_work_folder(world_id: String, project: String, db: State<Db>) -> R<St
         let saved: Option<String> = c
             .query_row("SELECT path FROM project_folders WHERE project_id=?1", [&project], |r| r.get(0))
             .ok();
-        if let Some(path) = saved.filter(|p| std::path::Path::new(p).is_dir()) {
-            return Ok(path);
+        // Never swap the owner's chosen folder for an empty one because a drive is briefly missing.
+        if let Some(path) = saved {
+            return if std::path::Path::new(&path).is_dir() { Ok(path) } else { Err(format!("The project folder {path} is not available. Reconnect it, or choose another in Company settings.")) };
         }
         std::fs::create_dir_all(&made).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not create the project's work folder.".to_string())?;
         palace::set_project_folder(c, &world_id, &project, &made.to_string_lossy())?;
@@ -289,6 +293,11 @@ fn main() {
             connectivity::connectivity_remove_account,
             company_create_project
         ])
-        .run(tauri::generate_context!())
-        .expect("AI Company failed to start");
+        .build(tauri::generate_context!())
+        .expect("AI Company failed to start")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                connectivity::stop_all_executions();
+            }
+        });
 }

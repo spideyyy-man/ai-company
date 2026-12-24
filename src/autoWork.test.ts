@@ -34,3 +34,15 @@ test("shows the line that explains a failed run", () => {
   expect(failReason(null, "Usage limit reached\nmore")).toBe("Usage limit reached");
   expect(failReason(null, "")).toBeUndefined();
 });
+
+test("a second job on the same project waits, and can be removed from the queue", async () => {
+  const {autoRuns} = await import("./autoWork");
+  grants = []; accounts = [];
+  const first = autoRuns.start("w", {id: "1", title: "One", project: "p"}, {id: "e", name: "E"});
+  const second = autoRuns.start("w", {id: "2", title: "Two", project: "p"}, {id: "e", name: "E"});
+  expect(autoRuns.list().find(r => r.workId === "2")?.state).toBe("queued");
+  await autoRuns.stop("2");
+  await Promise.all([first, second]);
+  expect(autoRuns.list().find(r => r.workId === "1")?.error).toMatch(/Connect an AI/);
+  expect(autoRuns.list().find(r => r.workId === "2")?.error).toMatch(/removed it from the queue/);
+});

@@ -32,3 +32,12 @@ test("an instruction becomes a complete contract",()=>{
   expect(c.details.brief).toBe("Redesign the pricing page. Keep it short.");
   expect(quickContract("x","Loads in 1s").criteria).toBe("Loads in 1s");
 });
+
+test("names match whole words only and long text is cut by characters",()=>{
+  expect(mentionedDepartment("Redesign the pricing page",[{id:"d",name:"Design"}])).toBeUndefined();
+  expect(pickAssignee("list the benefits",[p("x","Zed","Writer","o"),p("y","Ben","Writer","o")],[])?.name).toBe("Ben");
+  expect(pickAssignee("ask Zed about benefits",[p("y","Ben","Writer","o"),p("x","Zed","Writer","o")],[])?.name).toBe("Zed");
+  const long=quickContract("😀".repeat(300));
+  expect(Array.from(long.title)).toHaveLength(200);
+  expect(long.title).toBe("😀".repeat(200));
+});

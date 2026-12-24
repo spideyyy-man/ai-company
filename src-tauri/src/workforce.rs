@@ -518,6 +518,7 @@ pub fn palace_transition_employee(
     db: State<Db>,
 ) -> Result<Employee, String> {
     with(&db, |c| {
+        if status == "suspended" || status == "retired" { crate::connectivity::ensure_nothing_running(c, &world_id, Some(&id))?; }
         transition(c, &world_id, &id, revision, &status, &reason)
     })
 }

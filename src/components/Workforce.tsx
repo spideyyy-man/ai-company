@@ -145,7 +145,8 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
     {error && <div role="alert">{error} <button onClick={()=>{fail("");refresh(n=>n+1)}}>Refresh</button></div>}
     {notice && <p role="status">{notice}</p>}
     {working.map(r=><div key={r.workId} className="connect-message work-live" data-state={r.state} role="status">
-      {r.state==="working"?<><span className="work-spinner" aria-hidden="true"/>{r.employee} is working on “{r.title}”…
+      {r.state==="queued"?<>{r.employee} will start “{r.title}” when the current job on this project finishes. <button type="button" onClick={()=>void autoRuns.stop(r.workId)}>Remove from queue</button></>
+        :r.state==="working"?<><span className="work-spinner" aria-hidden="true"/>{r.employee} is working on “{r.title}”…
           <span className="work-elapsed" aria-hidden="true">{elapsed(r.since)}</span>{r.step&&<span className="work-step">{r.step}</span>}
           <button type="button" disabled={r.stopping} onClick={()=>void autoRuns.stop(r.workId)}>{r.stopping?"Stopping…":"Stop"}</button></>
         :<>{r.employee} couldn’t finish “{r.title}”. {r.error} {/Connect an AI/.test(r.error??"")

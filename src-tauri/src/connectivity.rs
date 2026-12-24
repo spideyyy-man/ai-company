@@ -793,6 +793,28 @@ impl ExecutionProcess {
     }
 }
 
+/// Ends every agent this window started, so none keeps editing files after the app closes.
+pub fn stop_all_executions() {
+    let running: Vec<_> = RUNNING_EXECUTIONS.lock().map(|r| r.values().cloned().collect()).unwrap_or_default();
+    for execution in running {
+        if let Ok(mut process) = execution.process.lock() {
+            if let Err(e) = process.cancel(terminate_execution_tree) {
+                crate::errlog::record(&e, file!(), line!());
+            }
+        }
+    }
+}
+
+/// People and companies cannot be removed from under a running agent.
+pub(crate) fn ensure_nothing_running(conn: &rusqlite::Connection, world_id: &str, employee_id: Option<&str>) -> R<()> {
+    let busy: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM connectivity_executions WHERE world_id=?1 AND (?2 IS NULL OR employee_id=?2) AND status IN ('queued','running'))",
+        rusqlite::params![world_id, employee_id], |r| r.get(0),
+    ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not check for running work.")?;
+    if busy { return Err("Work is still running. Press Stop or wait for it to finish first.".into()); }
+    Ok(())
+}
+
 static RUNNING_EXECUTIONS: LazyLock<Mutex<HashMap<String, Arc<RunningExecution>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -1050,6 +1072,7 @@ pub async fn connectivity_run_cli(
     working_directory: String,
     prompt: String,
     permission_mode: String,
+    allow_commands: Option<bool>,
     db: State<'_, crate::Db>,
 ) -> R<CliExecution> {
     let account_id = match account_id {
@@ -1135,6 +1158,11 @@ pub async fn connectivity_run_cli(
             }
             (String::new(), Vec::new())
         };
+        if let Some(work) = work_id.as_ref() {
+            let busy: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM connectivity_executions WHERE work_id=?1 AND status IN ('queued','running'))", [work], |r| r.get(0))
+                .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not check for a running task.")?;
+            if busy { return Err("This assignment is already running.".into()); }
+        }
         conn.execute(
             "INSERT INTO connectivity_executions(id,world_id,account_id,employee_id,work_id,runtime,working_directory,permission_mode,status)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'running')",
@@ -1183,7 +1211,8 @@ pub async fn connectivity_run_cli(
                 } else {
                     "acceptEdits".into()
                 });
-                if permission_mode != "read_only" {
+                // Unrestricted shell access is opt-in for work that starts by itself.
+                if permission_mode != "read_only" && allow_commands.unwrap_or(true) {
                     // Without this a print-mode run cannot run tests, builds or skill scripts: it cannot ask for approval.
                     args.extend(["--allowedTools".into(), "Bash".into(), "PowerShell".into()]);
                 }

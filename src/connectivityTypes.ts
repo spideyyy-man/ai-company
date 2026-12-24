@@ -25,7 +25,7 @@ export type EmployeeContext = { worldId: string; employeeId: string };
 export type MemoryContext = EmployeeContext & { projectId: string | null; workId: string | null };
 export type RunRequest = {
   worldId: string; accountId: string; employeeId: string; workId: string; workRevision?:number;
-  workingDirectory: string; prompt: string; permissionMode: PermissionMode;
+  workingDirectory: string; prompt: string; permissionMode: PermissionMode; allowCommands?: boolean;
 };
 type Contract<Args, Result> = { args: Args; result: Result };
 type Account = { accountId: string };

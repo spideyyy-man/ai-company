@@ -2,7 +2,7 @@ import {useEffect, useState} from "react";
 import {ipc} from "../connectIpc";
 import {errorMessage} from "../api";
 import {accountsApi} from "../connectAccounts";
-import {accountFor, companyAI} from "../autoWork";
+import {accountFor, allowCommands, commandsAllowed, companyAI} from "../autoWork";
 import type {ConnectedAccount, Runtime} from "../connectivityTypes";
 
 const choices = [
@@ -10,10 +10,15 @@ const choices = [
   {runtime: "codex" as Runtime, cli: "codex", name: "ChatGPT", by: "OpenAI Codex", install: "Install Codex from developers.openai.com/codex, then press the card again."},
 ];
 
+// A sign-in left half done survives closing the panel.
+const pending = new Map<string, string>();
+
 /** Sign in once; every employee of the company then works with that AI. */
 export function QuickConnect({worldId}: {worldId: string}) {
   const [accounts, setAccounts] = useState<ConnectedAccount[] | null>(null);
-  const [waiting, setWaiting] = useState<string>(""), [message, say] = useState(""), [busy, setBusy] = useState(false);
+  const [waiting, setWaitingState] = useState<string>(() => pending.get(worldId) ?? ""), [message, say] = useState(""), [busy, setBusy] = useState(false);
+  const [commands, setCommands] = useState(() => commandsAllowed(worldId));
+  const setWaiting = (id: string) => {if (id) pending.set(worldId, id); else pending.delete(worldId); setWaitingState(id)};
   const load = () => accountsApi.list(worldId).then(setAccounts);
   useEffect(() => {void load().catch(e => say(errorMessage(e)))}, [worldId]);
   const current = accounts && companyAI(accounts, worldId);
@@ -45,12 +50,14 @@ export function QuickConnect({worldId}: {worldId: string}) {
 
   return <section className="quick-connect" aria-label="Connect your AI">
     <h3>Your team’s AI</h3>
-    {current ? <p className="quick-connect-on"><span aria-hidden="true">●</span> Your employees work with <strong>{current.label}</strong>. Give work and they start right away.</p>
+    {current ? <p className="quick-connect-on"><span aria-hidden="true">●</span> Your employees work with <strong>{current.label}</strong>. Give work and they start right away. <button type="button" disabled={busy} onClick={() => void signIn(choices.find(c => c.runtime === current.runtime) ?? choices[0])}>Sign in again</button></p>
       : <p>Sign in once with the AI you already use. Every employee will work with it.</p>}
     {!current && <div className="quick-connect-cards">{choices.map(c =>
       <button key={c.runtime} type="button" disabled={busy || !accounts} onClick={() => void signIn(c)}>
         <strong>Sign in with {c.name}</strong><small>{c.by} · uses your existing plan</small></button>)}</div>}
     {waiting && <button type="button" className="primary-btn" disabled={busy} onClick={() => void confirm()}>I’ve signed in</button>}
     {message && <p role="status">{message}</p>}
+    <label className="quick-connect-commands"><input type="checkbox" checked={commands} onChange={e => {allowCommands(worldId, e.target.checked); setCommands(e.target.checked)}}/>
+      <span>Let employees run commands on this computer (needed to build or test software)<small>Off: they read and write files only. On: Claude can run any command as you, without asking.</small></span></label>
   </section>;
 }

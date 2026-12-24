@@ -26,7 +26,7 @@ export function GiveWork({worldId,employees,departments,projects,board,busy,run,
     if(person)return person.status==="active"?{who:person}:{error:person.name+" is on probation. Start them working first."};
     const dept=kind==="dept"?id:mentionedDepartment(text,departments);
     const who=pickAssignee(text,people,board,dept);
-    if(!who)return {error:dept?"No one in "+deptName(dept)+" is working with a free slot. Hire someone or start a probation employee.":"No employee is working with a free slot. Hire someone first."};
+    if(!who)return {error:dept?"No one in "+deptName(dept)+" is working with a free slot. Review finished work to free one, or hire someone.":"No employee has a free slot. Review finished work to free one, or hire someone."};
     return {who,by:kind==="dept"?(head?head.name+" (head of "+deptName(id!)+")":"The "+deptName(id!)+" team"):"The director"};
   }
   function give(){
