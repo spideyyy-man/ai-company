@@ -22,6 +22,12 @@ The land, mountains and sky are one photograph: "Alps Field" by Andreas Mischok,
 
 `src/components/Valley.tsx` lays the lower half of the photo flat as the meadow and stands the rest up as the horizon (three.js GroundedSkybox). It is turned so the photographed sun, 42.8 degrees up, sits on the bearing of the directional light. Near the walker the meadow is redrawn as sharp grass in the photo's local colour, and a clear sheet above it shows the shadows of buildings and trees. If the photo fails to load, the painted sky in CampusDaylight.tsx and a plain lawn stand in. The earlier drawn hills, lake, shoreline stones, forest pictures and the Kloofendal sky file were removed.
 
+The company map (`WorldAtlas.tsx`) stands in the same valley, seen from above: there the whole meadow is drawn as grass in the photo's average meadow colour, because the stretched photo ground shows as streaks from high up.
+
+## Scanned bench
+
+`public/palace/bench.glb`: built by `tools/build_bench.py` (Blender 5.3) from "Modular Street Seating" (https://polyhaven.com/a/modular_street_seating), Poly Haven, CC0, 1K glTF. The kit's 2.45 m bench is shortened to 1.85 m, joined into one mesh of 12,500 triangles, with 512 px WebP textures. The drawn kit bench stays if the file is missing.
+
 ## Photographed interiors
 
 From Poly Haven, CC0, the 1K versions:

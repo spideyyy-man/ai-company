@@ -1,9 +1,9 @@
 import {useLayoutEffect, useMemo, useRef, useState} from "react";
 import {Canvas, useThree} from "@react-three/fiber";
-import {Color, InstancedMesh, Object3D, Vector3, type Mesh} from "three";
+import {Color, InstancedMesh, NeutralToneMapping, Object3D, Vector3, type Mesh} from "three";
 import type {Property} from "../scene/worldDirectory";
 import type {World} from "./WorldDetails";
-import {CampusSurface} from "./CampusSurface";
+import {Valley,sunPosition} from "./Valley";
 import {useCampusKit} from "./CampusAssets";
 
 type Block = [number,number,number,number,number,number,string];
@@ -150,7 +150,6 @@ function Grounds({sites}:{sites:Property[]}) {
     return {parts,trees};
   },[kit,sites]);
   return <>
-    <CampusSurface kind={0} x={0} y={0} z={sites[0].z} w={480} h={480} color="#869e78"/>
     <Blocks blocks={landscape.parts}/>
     <primitive object={landscape.trees}/>
   </>;
@@ -165,18 +164,27 @@ function VacantPlot({x,z,add}:{x:number;z:number;add:()=>void}) {
   </group>;
 }
 
-// Use the same orthographic transform for ray-casting, labels and resize.
+// One camera transform serves ray-casting, labels and resize: a view from above the meadow, backed off until every plot fits.
 function Frame({sites,project}:{sites:Property[];project:(positions:Projection[])=>void}) {
   const {camera,size,invalidate}=useThree();
   useLayoutEffect(()=>{
     const xs=sites.map(s=>s.x), zs=sites.map(s=>s.z);
     const dx=Math.max(...xs)-Math.min(...xs), dz=Math.max(...zs)-Math.min(...zs);
     const cx=Math.min(...xs)+dx/2, cz=Math.min(...zs)+dz/2;
-    camera.position.set(cx,88,cz+112);
-    camera.lookAt(cx,3,cz);
-    camera.zoom=Math.min(size.width/(dx+44),Math.max(1,size.height-76)/(dz*.62+27));
+    const look=new Vector3(cx,4,cz+6), back=new Vector3(0,Math.sin(.3),Math.cos(.3));
+    const fits=()=>sites.every(site=>[-1,1].every(side=>{
+      const low=new Vector3(site.x+side*15,0,site.z+13).project(camera);
+      const high=new Vector3(site.x+side*15,site.floors*3.9+9,site.z-8).project(camera);
+      return Math.abs(low.x)<.9&&Math.abs(high.x)<.9&&low.y>-.88&&high.y<.45;
+    }));
     camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
+    for(let distance=70;distance<700;distance+=8) {
+      camera.position.copy(look).addScaledVector(back,distance);
+      // Aim above the plots, so they sit low in the picture and the mountains show behind them.
+      camera.lookAt(look.x,look.y+distance*.12,look.z);
+      camera.updateMatrixWorld();
+      if(fits())break;
+    }
     const screen=(point:Vector3)=>{
       point.project(camera);
       return {x:(point.x+1)*size.width/2,y:(1-point.y)*size.height/2};
@@ -184,7 +192,7 @@ function Frame({sites,project}:{sites:Property[];project:(positions:Projection[]
     project(sites.map(site=>{
       const {x,y}=screen(new Vector3(site.x,site.floors*3.9+3,site.z));
       const hit=screen(new Vector3(site.x,site.floors*3.9,site.z+3));
-      const width=Math.min(184,2*x-10,2*(size.width-x)-10,40*camera.zoom);
+      const width=Math.min(184,2*x-10,2*(size.width-x)-10);
       return {x,y,hitX:hit.x,hitY:hit.y,width};
     }));
     invalidate();
@@ -200,6 +208,7 @@ export default function WorldAtlas({worlds,plots,open,selected,highlight,disable
   const [positions,project]=useState<Projection[]>([]);
   const [lost,lose]=useState(false);
   const centre=sites[0].z;
+  const middle=useMemo(()=>[21,centre+18] as const,[centre]);
   const target=useMemo(()=>{
     const object=new Object3D();
     object.position.set(21,0,centre+18);
@@ -207,15 +216,16 @@ export default function WorldAtlas({worlds,plots,open,selected,highlight,disable
   },[centre]);
   if(lost) return <p role="status">Graphics paused. Choose a company from the list.</p>;
   return <div className="world-atlas" aria-label="Company properties" role="group">
-    <Canvas orthographic frameloop="demand" dpr={[1,1.5]} shadows="percentage"
-      camera={{near:.1,far:360,position:[0,88,112]}} gl={{antialias:true,alpha:false}}
+    <Canvas frameloop="demand" dpr={[1,1.5]} shadows="percentage"
+      camera={{fov:34,near:1,far:1500,position:[0,88,112]}} gl={{antialias:true,alpha:false,toneMapping:NeutralToneMapping}}
       onCreated={({gl})=>gl.domElement.addEventListener("webglcontextlost",()=>lose(true),{once:true})}>
       <Frame sites={framed} project={project}/>
       {vacant&&add&&<VacantPlot x={vacant.x} z={vacant.z} add={()=>{if(!disabled)add()}}/>}
       <color attach="background" args={["#d3d6c5"]}/>
-      <hemisphereLight args={["#d9e7ff","#9e9986",1.45]}/>
+      <hemisphereLight args={["#d9e7ff","#9e9986",.8]}/>
+      <Valley wide centre={middle}/>
       <primitive object={target}/>
-      <directionalLight color="#ffe0b9" intensity={2.55} position={[-35,65,centre+68]} target={target} castShadow
+      <directionalLight color="#ffe0b9" intensity={2.35} position={[21+sunPosition[0]*2.2,sunPosition[1]*2.2,centre+18+sunPosition[2]*2.2]} target={target} castShadow
         shadow-mapSize={[1536,1536]} shadow-camera-left={-68} shadow-camera-right={68}
         shadow-camera-top={68} shadow-camera-bottom={-68} shadow-camera-far={210} shadow-normalBias={.045}/>
       <Grounds sites={sites}/>

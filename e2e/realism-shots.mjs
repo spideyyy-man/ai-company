@@ -28,5 +28,9 @@ await visit(async page => {
   await shot("director");
   const pace = await page.evaluate(async () => { const t = []; while (t.length < 61) t.push(await new Promise(r => requestAnimationFrame(r))); return (t[60] - t[0]) / 60; });
   console.log("FRAME", pace.toFixed(1), "ms", await canvas.evaluate(c => c.dataset.occlusion + " " + c.dataset.frameMs));
+  await page.getByRole("button", {name:"World", exact:true}).click();
+  await page.locator(".world-atlas canvas").waitFor();
+  await page.waitForTimeout(9000);
+  await page.locator(".world-atlas").screenshot({path:path.join(scratch, "atlas.png")});
   console.log("SHOTS", scratch);
 });
