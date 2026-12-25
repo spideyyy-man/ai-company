@@ -5,6 +5,7 @@ import {CanvasTexture, Group, Mesh, MeshStandardMaterial, RepeatWrapping, SRGBCo
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {headquarters, type DepartmentPlan, roomAddress} from "../scene/officeLayout";
 import {Print} from "./OfficePrimitives";
+import {loadFinish,tiled,Plant} from "./finishes";
 
 // UVs in the Blender source are metric. The finish repeats once per metre.
 function finish(wood:boolean) {
@@ -84,6 +85,16 @@ export function Headquarters({name,accent,floors,onDirector,onDirectory,onLoad,o
        for(const part of ["Glazing","Bronze","Rib"])leaf.add(scene.getObjectByName(side+part)!);
        scene.add(leaf);
      }
+     // Photographed oak replaces the drawn grain once it has loaded (the UVs are metric; a tile spans 2 m).
+     void loadFinish("wood").then(maps=>{
+       if(!maps||!mounted)return;
+       scene.traverse(object=>{
+         const material=object instanceof Mesh?object.material as MeshStandardMaterial:undefined;
+         if(material?.name!=="Oak"||material.normalMap)return;
+         Object.assign(material,tiled(maps,.5,.5));
+         material.bumpMap=null;material.color.set("#ecdcc6");material.needsUpdate=true;
+       });
+     });
      owned=scene;
      setModel(scene);
      onLoad("ready");
@@ -108,6 +119,7 @@ export function Headquarters({name,accent,floors,onDirector,onDirectory,onLoad,o
  if(entries.length>4)directory.push("Open directory for all "+entries.length+" departments");
  return <group>
    <primitive object={model}/>
+   {[-1,1].map(side=><Plant key={side} kind="tall" p={[side*7.7,0,5.7]} scale={1.6} turn={side}/>)}
 
    <Print lines={[name,"H E A D Q U A R T E R S"]} w={8.29} h={1.43} y={4.21} z={10.744} bg="#192728"/>
    <mesh position={[0,3.44,12.253]}><planeGeometry args={[7.92,.062]}/><meshBasicMaterial color={accent}/></mesh>

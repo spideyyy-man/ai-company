@@ -109,7 +109,7 @@ try{
      console.log("Heading",await canvas.getAttribute("data-angles"));
      await snap("turn"+n);
    }
-   await page.getByRole("button",{name:"Lakeside terrace",exact:true}).click();
+   await page.getByRole("button",{name:"Valley terrace",exact:true}).click();
    await page.waitForFunction(()=>{
      const d=document.querySelector(".pal-viewport canvas")?.dataset;
      return d?.travelling==="false"&&Number(d.position.split(",")[0])>17;
@@ -240,7 +240,7 @@ try{
  await page.keyboard.press("Escape");
  assert.equal(await mapToggle.getAttribute("aria-expanded"),"false");
  await mapToggle.click();
- await map.getByRole("button",{name:"Lakeside",exact:true}).click();
+ await map.getByRole("button",{name:"Terrace",exact:true}).click();
  assert.equal(await mapToggle.getAttribute("aria-expanded"),"false");
  await viewport.scrollIntoViewIfNeeded();
  const clip=await viewport.boundingBox();

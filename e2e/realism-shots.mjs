@@ -19,7 +19,7 @@ await visit(async page => {
     console.log(name, await canvas.evaluate(c => JSON.stringify({w:c.width, h:c.height, ...c.dataset})));
   };
   await shot("arrival");
-  await page.getByRole("button", {name:"Lakeside terrace", exact:true}).click();
+  await page.getByRole("button", {name:"Valley terrace", exact:true}).click();
   await shot("lake");
   await page.getByRole("button", {name:/^Enter Operations/}).click();
   await shot("room");

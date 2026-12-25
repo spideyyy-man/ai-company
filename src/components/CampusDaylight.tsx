@@ -1,7 +1,5 @@
-import {useEffect,useMemo,useState} from "react";
-import {useThree} from "@react-three/fiber";
-import {BackSide, DataTexture, DataUtils, EquirectangularReflectionMapping, PMREMGenerator, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping} from "three";
-import {HDRLoader} from "three/addons/loaders/HDRLoader.js";
+import {useEffect,useMemo} from "react";
+import {BackSide, DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping} from "three";
 
 // One periodic cloud-density field. Generate the octaves once on the CPU, not per pixel per frame.
 const size=512;
@@ -101,41 +99,4 @@ export function CampusDaylight(){
     <shaderMaterial vertexShader={vertex} fragmentShader={fragment} uniforms={uniforms}
       side={BackSide} depthWrite={false}/>
   </mesh>;
-}
-// Photographed sky: "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal and Jarod Guest, Poly Haven, CC0.
-// Its sun is 47.8 degrees up, like the scene's directional light; the rotation turns it to the light's bearing.
-// It also lights the scene, from a copy with the sun capped: the directional light already plays the sun.
-const skyFile="/palace/sky-kloofendal-48d-2k.hdr", skyTurn=-103.4*Math.PI/180;
-export function CampusSky(){
-  const {scene,invalidate,gl}=useThree();
-  const [sky,setSky]=useState<DataTexture|null>(null);
-  useEffect(()=>{
-    let live=true,loaded:DataTexture|undefined;
-    new HDRLoader().load(skyFile,texture=>{
-      if(!live){texture.dispose();return}
-      texture.mapping=EquirectangularReflectionMapping;
-      loaded=texture;setSky(texture);
-    },undefined,()=>{gl.domElement.dataset.sky="painted"/* The painted sky stays if the photograph is unavailable. */});
-    return ()=>{live=false;loaded?.dispose()};
-  },[gl]);
-  useEffect(()=>{
-    if(!sky)return;
-    gl.domElement.dataset.sky="photo";
-    const before=scene.background;
-    scene.background=sky;
-    scene.backgroundRotation.set(0,skyTurn,0);
-    const capped=sky.clone();
-    // Half floats of positive numbers sort like the numbers themselves.
-    const limit=DataUtils.toHalfFloat(3);
-    capped.image={...sky.image,data:(sky.image.data as Uint16Array).map(v=>Math.min(v,limit))};
-    capped.needsUpdate=true;
-    const generator=new PMREMGenerator(gl),lighting=generator.fromEquirectangular(capped);
-    generator.dispose();capped.dispose();
-    scene.environment=lighting.texture;
-    scene.environmentRotation.set(0,skyTurn,0);
-    scene.environmentIntensity=.5;
-    invalidate();
-    return ()=>{scene.background=before;scene.environment=null;lighting.dispose();invalidate()};
-  },[sky,scene,invalidate,gl]);
-  return sky?null:<CampusDaylight/>;
 }

@@ -34,7 +34,7 @@ export function CampusMap({rooms,end,dept,spot,marker,travel,visit,level}:Props)
     <button ref={toggle} type="button" aria-controls={id} aria-expanded={open} onClick={()=>setOpen(!open)}>Campus map</button>
     {open&&<section id={id} aria-label="Campus map">
       <div className="campus-map" role="group" aria-label="Campus destinations">
-        {level===0&&<span className="map-lake" aria-hidden="true">Lake</span>}
+        {level===0&&<span className="map-lake" aria-hidden="true">Meadow</span>}
         <strong className="hq-map-floor">{floorName(level)}</strong>
         {rooms.map(room=><button type="button" className={dept===room.id?"selected":""} aria-pressed={dept===room.id} title={room.name}
           key={room.id} style={place(room.x,room.z)} onClick={()=>{travel(room.id);close();}}>{room.name}</button>)}

@@ -24,7 +24,7 @@ export function Realism(){
     pass._overrideVisibility=()=>{
       builtIn();
       scene.traverse(object=>{
-        if(object instanceof Mesh&&object.visible&&[object.material].flat().some(unshaded)){object.visible=false;pass._visibilityCache.push(object)}
+        if(object instanceof Mesh&&object.visible&&(object.userData.unshaded||[object.material].flat().some(unshaded))){object.visible=false;pass._visibilityCache.push(object)}
       });
     };
     const passes=[new RenderPass(scene,camera),occlusion,new OutputPass()];

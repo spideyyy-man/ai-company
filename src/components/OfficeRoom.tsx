@@ -6,6 +6,8 @@ import {Avatar,avatarFor} from "./PeopleKit";
 import type {Work} from "./WorkDesk";
 import {Box,Print} from "./OfficePrimitives";
 import {RoomFinish} from "./OfficeFinish";
+import {Finished,Plant} from "./finishes";
+import {Color} from "three";
 import {useStationKit} from "./StationKit";
 import {StudioEquipment} from "./StudioEquipment";
 import {activity} from "../officeActivity";
@@ -26,10 +28,13 @@ export function Room({room,people,board,onEnter,onPerson,onOpenBoard,onHire,head
  const [boardFocused,focusBoard]=useState(false);
  const theme=isEngineeringDepartment(name)?["#344f65","SYSTEMS"]:/testing|qa/i.test(name)?["#53475b","QUALITY"]:/ux|research/i.test(name)?["#80654a","RESEARCH"]:/ui|design/i.test(name)?["#34655d","DESIGN"]:["#505e68","TEAM"];
  const kit=useStationKit(theme[0]);
+ // Painted plaster in a pale tint of the department colour.
+ const wall="#"+new Color(theme[0]).lerp(new Color("#efe9dc"),.62).getHexString();
  const {related:jobs,open}=departmentWork(room.id,people,board);
  const n=Math.max(2,people.length),sideCount=Math.ceil(n/2);
  return <group position={[room.x,0,room.z]} rotation-y={-room.side*Math.PI/2}>
- <pointLight position={[0,2.92,-.28]} intensity={6.8} distance={6.4} color={theme[1]==="QUALITY"?"#d7e6ff":theme[1]==="RESEARCH"?"#ffe0b8":"#f6e9d6"}/><Box p={[0,-.065,0]} s={[width,.13,6.25]} c="#908779"/><Box p={[0,1.65,-3.12]} s={[width,3.3,.12]} c={theme[0]}/>
+ <pointLight position={[0,2.2,-.28]} intensity={4.2} distance={6.4} color={theme[1]==="QUALITY"?"#d7e6ff":theme[1]==="RESEARCH"?"#ffe0b8":"#f6e9d6"}/><Box p={[0,-.065,0]} s={[width,.13,6.25]} c="#908779"/><mesh position={[0,1.65,-3.12]} receiveShadow><boxGeometry args={[width,3.3,.12]}/><Finished kind="plaster" across={width/2} up={1.65} color={wall}/></mesh>
+ <Plant kind="tall" p={[width/2-.62,0,-2.5]} scale={1.5} turn={room.x}/>
  {[-1,1].map(k=><group key={k}><Box p={[k*(width/4+.6),.45,3.02]} s={[width/2-1.2,.9,.11]} c={theme[0]}/><Box p={[k*(width/4+.6),2.91,3.02]} s={[width/2-1.2,.1,.11]} c="#806e55"/><Box p={[k*1.19,1.5,3.02]} s={[.08,3,.13]} c="#7b6a52"/></group>)}
  {[-1,1].map(side=><group key={side} position-x={side*(width/4+.6)}>
    <mesh position={[0,1.91,3.035]} renderOrder={2}>
@@ -55,9 +60,9 @@ export function Room({room,people,board,onEnter,onPerson,onOpenBoard,onHire,head
  {p&&p.id===hovered&&<group rotation-y={-k*1.82}>
    <Print lines={[p.name,p.role,"View employee  ↗"]} w={1.62} h={.48} y={1.77} z={.27} bg="#254342"/>
  </group>}
- <mesh {...kit} dispose={null} castShadow receiveShadow/>
+ <mesh {...kit} dispose={null} castShadow receiveShadow/><Plant kind="bushy" p={[-.62,.74,-.4]} turn={i}/>
  <Print lines={p?[p.name+(p.id===headId?"  ★ Head":""),p.role,a!.label,a!.task||"",job?.deliveries[0]?.content.split("\n").find(t=>t.trim())?.slice(0,64)??""]:[onHire?"Station available · click to hire":"Station available"]} w={.70} h={.37} y={1.05} z={-.46}/>
  {p&&!(a?.label==="Awaiting review"&&jobs.some(w=>w.owner===p.id&&w.state==="review"))&&<group position-z={.19}><Figure person={p} working={!!a?.working}/></group>}</group>})}
- <Box p={[0,3.32,0]} s={[width,.13,6.25]} c="#bcb5a6"/><Box p={[0,3.22,-.5]} s={[width*.65,.04,.13]} c="#fff2cf" glow/>
+ <mesh position={[0,3.32,0]}><boxGeometry args={[width,.13,6.25]}/><Finished kind="plaster" across={width/2} up={3} color="#e6e2d8"/></mesh><Box p={[0,3.22,-.5]} s={[width*.65,.04,.13]} c="#fff2cf" glow/>
  </group>
 }

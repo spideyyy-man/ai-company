@@ -3,11 +3,13 @@ import {Realism,viewDpr} from "./Realism";
 import { CompanyNavigationContext, CompanySwitcher } from "./CompanySwitcher";
 import {Component,useContext,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {Canvas} from "@react-three/fiber";
+import {NeutralToneMapping} from "three";
 import {Box,Print} from "./OfficePrimitives";
 import {Room,type Seat} from "./OfficeRoom";
 import {Ambience} from "./AtriumDetails";
 import {CampusMap} from "./CampusMap";
 import {CampusGardens} from "./CampusGardens";
+import {sunPosition} from "./Valley";
 import {CampusLandscape} from "./CampusLandscape";
 import {ReviewWalk} from "./ReviewWalk";
 import {OfficeWalk,type ViewMode} from "./OfficeWalk";
@@ -122,7 +124,7 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
  const destination=dept||spot;
  const department=departments.find(d=>d.id===dept);
  const inside=floor.rooms.find(d=>d.id===position.roomId);
- const location=inside?.name??(position.entrance?"Headquarters entrance":position.zone==="lobby"&&spot!=="director"?"Headquarters lobby":position.zone==="gallery"&&spot!=="review"?"Department gallery":department?.name??({lobby:"Headquarters lobby",director:"Director’s desk",review:"Review observatory",lake:"Lakeside terrace"}[spot]??"Arrival overlook"));
+ const location=inside?.name??(position.entrance?"Headquarters entrance":position.zone==="lobby"&&spot!=="director"?"Headquarters lobby":position.zone==="gallery"&&spot!=="review"?"Department gallery":department?.name??({lobby:"Headquarters lobby",director:"Director’s desk",review:"Review observatory",lake:"Valley terrace"}[spot]??"Arrival overlook"));
  const currentJobs=dept?departmentWork(dept,seats,board).open:board.filter(job=>job.state!=="accepted"&&job.state!=="cancelled");
 
  return <section className={"pal-hall"+(wide?" office-expanded":"")} aria-label="Workforce hall" onKeyDown={e=>{if(e.key==="Escape"){expand(false);inspect("");show(false)}}}>
@@ -136,7 +138,7 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
    {chosen&&<span>{chosen.name}</span>}
  </nav>
  {mouseFeedback&&<p role="status">{mouseFeedback}</p>}
- <div className="pw-actions campus-toolbar">{openReception&&<button className="primary-btn" onClick={openReception}>Reception</button>}<button onClick={openInbox}>Approvals · {pending.length}</button><CampusMap level={level} rooms={floor.rooms} end={floor.end} dept={dept} spot={spot} marker={mapMarker} travel={travel} visit={visit}/><button onClick={()=>travel("")}>Arrival overlook</button>{giveWork&&!archived&&<button className="primary-btn" onClick={()=>assignTo(dept?"dept:"+dept:"director")}>Give work</button>}{quickHire&&!archived&&<button onClick={()=>hireInto(dept)}>Hire</button>}{setupRoom&&!archived&&<button onClick={()=>configure(dept)}>{dept?"Set up this room":"Add department"}</button>}<button onClick={()=>visit("director")}>Talk to the director</button><button onClick={()=>visit("review")}>Review room · {pending.length} waiting</button><button onClick={()=>visit("lake")}>Lakeside terrace</button><button aria-pressed={!!sound} onClick={()=>{if(sound)setSound(null);else {const ctx=new AudioContext();void ctx.resume();setSound(ctx)}}}>{sound?"Mute office":"Office sound"}</button><button aria-pressed={wide} onClick={()=>expand(v=>!v)}>{wide?"Exit expanded view":"Expand campus"}</button></div>
+ <div className="pw-actions campus-toolbar">{openReception&&<button className="primary-btn" onClick={openReception}>Reception</button>}<button onClick={openInbox}>Approvals · {pending.length}</button><CampusMap level={level} rooms={floor.rooms} end={floor.end} dept={dept} spot={spot} marker={mapMarker} travel={travel} visit={visit}/><button onClick={()=>travel("")}>Arrival overlook</button>{giveWork&&!archived&&<button className="primary-btn" onClick={()=>assignTo(dept?"dept:"+dept:"director")}>Give work</button>}{quickHire&&!archived&&<button onClick={()=>hireInto(dept)}>Hire</button>}{setupRoom&&!archived&&<button onClick={()=>configure(dept)}>{dept?"Set up this room":"Add department"}</button>}<button onClick={()=>visit("director")}>Talk to the director</button><button onClick={()=>visit("review")}>Review room · {pending.length} waiting</button><button onClick={()=>visit("lake")}>Valley terrace</button><button aria-pressed={!!sound} onClick={()=>{if(sound)setSound(null);else {const ctx=new AudioContext();void ctx.resume();setSound(ctx)}}}>{sound?"Mute office":"Office sound"}</button><button aria-pressed={wide} onClick={()=>expand(v=>!v)}>{wide?"Exit expanded view":"Expand campus"}</button></div>
  <div className="hq-stage" onKeyDown={e=>{if(e.key==="Escape"&&(assign||inbox||hiring!==null||setup!==null)){e.stopPropagation();setAssign("");setHiring(null);setSetup(null);setInbox(false)}}}>
  {chosen&&<aside className="pw-inspector drawer"><h4>{chosen.name}</h4><p>{chosen.role} · {activity(chosen.id,chosen.status,board).label}</p><p>{activity(chosen.id,chosen.status,board).task}</p>{giveWork&&!archived&&<button className="primary-btn" onClick={()=>assignTo("emp:"+chosen.id)}>Give work to {chosen.name}</button>} <button onClick={()=>onSelect(chosen.id)}>Open employee profile</button> <button onClick={()=>inspect("")}>Close employee card</button></aside>}
  {assign&&giveWork&&<aside className="pw-inspector drawer"><button onClick={()=>setAssign("")}>Close</button>{giveWork(assign)}</aside>}
@@ -152,9 +154,9 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
  {directory&&<LobbyDirectory floors={floors} level={level} roster={roster} board={board} projectCount={projectCount} travel={travel}
    close={()=>{openDirectory(false);viewport.current?.querySelector("canvas")?.focus({preventScroll:true});}}/>}
  {!lost&&hasWebGL()&&building!=="failed"?<Recovery><div ref={viewport} className="pal-viewport">
- <Canvas shadows="percentage" dpr={viewDpr()} camera={{position:[0,6.42,32],fov:65,near:.08,far:250}} gl={{antialias:true,alpha:false}} onCreated={({gl})=>{gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true;gl.domElement.addEventListener("webglcontextlost",()=>lose(true),{once:true})}}>
- <color attach="background" args={["#b8d5d8"]}/><fog attach="fog" args={["#c2cfd6",70,260]}/><hemisphereLight args={["#d5e7fc","#8b8874",.8]}/>
- <directionalLight position={[-24,35,22]} color="#ffe0b2" intensity={2.35} castShadow shadow-mapSize={[3072,3072]} shadow-camera-left={-36} shadow-camera-right={36} shadow-camera-top={40} shadow-camera-bottom={-40} shadow-normalBias={.025}/>
+ <Canvas shadows="percentage" dpr={viewDpr()} camera={{position:[0,6.42,32],fov:65,near:.08,far:700}} gl={{antialias:true,alpha:false,toneMapping:NeutralToneMapping}} onCreated={({gl})=>{gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true;gl.domElement.addEventListener("webglcontextlost",()=>lose(true),{once:true})}}>
+ <color attach="background" args={["#b8d5d8"]}/><fog attach="fog" args={["#c2cfd6",70,260]}/><hemisphereLight args={["#d5e7fc","#a09c94",.8]}/>
+ <directionalLight position={sunPosition} color="#ffe0b2" intensity={2.35} castShadow shadow-mapSize={[3072,3072]} shadow-camera-left={-36} shadow-camera-right={36} shadow-camera-top={40} shadow-camera-bottom={-40} shadow-normalBias={.025}/>
  <Realism/>
  <CampusGardens end={floors[0].end} onLake={()=>visit("lake")}/><CampusLandscape rooms={floors[0].rooms} end={floors[0].end}/>{sound&&<Ambience key={floor.end} sound={sound} end={floor.end}/>}
  <Headquarters name={company?.name??"Headquarters"} accent={company?.accent??"#cfac73"} floors={floors} onDirector={()=>visit("director")} onDirectory={openLobby} onLoad={setBuilding} onPlanner={setupRoom&&!archived?()=>configure(""):undefined} onReception={openReception}/>

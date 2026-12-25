@@ -25,7 +25,7 @@ export function campusLandmarks(end:number){
   lobby:{x:0,z:7.3,label:"Lobby"},
   director:{x:-5,z:7.6,label:"Director"},
   review:{x:0,z:end+2.8,label:"Observatory"},
-  lake:{x:18,z:4,label:"Lakeside"},
+  lake:{x:18,z:4,label:"Terrace"},
  };
 }
 
