@@ -8,6 +8,8 @@ import type {ConnectedAccount, Runtime} from "../connectivityTypes";
 const choices = [
   {runtime: "claude_code" as Runtime, cli: "claude", provider: "anthropic" as const, name: "Claude", by: "Anthropic", install: "Install Claude Code from claude.com/download, then try again."},
   {runtime: "codex" as Runtime, cli: "codex", provider: "openai" as const, name: "ChatGPT", by: "OpenAI Codex", install: "Install Codex from developers.openai.com/codex, then try again."},
+  // Sign-in only: a Google key cannot do file work.
+  {runtime: "gemini" as Runtime, cli: "gemini", provider: "google" as const, name: "Google", by: "Google Gemini", install: "Install Gemini CLI (npm install -g @google/gemini-cli), then try again."},
 ];
 type Choice = typeof choices[number];
 const keyLabel = (choice: Choice) => choice.name + " API key";
@@ -36,7 +38,7 @@ export function QuickConnect({worldId}: {worldId: string}) {
     finally {setBusy(false)}
   }
   const missing = async (choice: Choice) => (await ipc<{installed: boolean}>("terminal_account_status", {provider: choice.cli})).installed ? "" :
-    choice.name + " isn’t on this computer yet. " + choice.install;
+    (choice.runtime === "gemini" ? "Google’s Gemini app" : choice.name) + " isn’t on this computer yet. " + choice.install;
   async function share() {
     const roster = await ipc<{employees: {id: string; status: string}[]}>("palace_roster", {worldId});
     const fresh = await accountsApi.list(worldId);
@@ -49,7 +51,8 @@ export function QuickConnect({worldId}: {worldId: string}) {
     const id = mine.find(a => a.runtime === choice.runtime)?.id ?? await accountsApi.createCli(worldId, choice.runtime, choice.name);
     await accountsApi.login(id);
     setWaiting(id);
-    return "A sign-in window opened. Sign in with your " + choice.name + " account there, then press “I’ve signed in”.";
+    return choice.runtime === "gemini" ? "A Gemini window opened. Choose “Sign in with Google” there, finish in your browser, close that window, then press “I’ve signed in”."
+      : "A sign-in window opened. Sign in with your " + choice.name + " account there, then press “I’ve signed in”.";
   });
   const confirm = () => step(async () => {
     if (!await accountsApi.check(waiting)) return "Not signed in yet. Finish the sign-in window, then try again.";
@@ -75,14 +78,14 @@ export function QuickConnect({worldId}: {worldId: string}) {
   return <section className="quick-connect" aria-label="Connect your AI">
     <h3>AI connectors</h3>
     {current ? <p className="quick-connect-on"><span aria-hidden="true">●</span> Your employees work with <strong>{current.label}</strong>. Give work and they start right away.</p>
-      : <p>Connect once: sign in with the AI you already use, or paste an API key. Every employee will work with it.</p>}
+      : <p>No API key needed: sign in with Claude, ChatGPT or Google and every employee works with it. A key is optional.</p>}
     <ul className="connectors">{choices.map(c => {
       const signed = mine.find(a => a.runtime === c.runtime), key = keyed(c);
       return [<li key={c.runtime}>
         <div><strong>{c.name}</strong><small>{c.by} · sign-in · uses your existing plan</small></div>
         {signed?.status === "connected" ? <>{on(signed)}<button type="button" disabled={busy} onClick={() => void signIn(c)}>Sign in again</button></>
           : <button type="button" disabled={busy || !accounts} onClick={() => void signIn(c)}>Sign in with {c.name}</button>}
-      </li>, <li key={c.provider}>
+      </li>, c.runtime !== "gemini" && <li key={c.provider}>
         <div><strong>{keyLabel(c)}</strong><small>{c.provider === "openai" ? "OpenAI" : c.by} · your own key · pay per use</small></div>
         {key?.status === "connected" ? <>{on(key)}<button type="button" disabled={busy} onClick={() => void step(async () => {await accountsApi.remove(key.id); return "Key removed."})}>Remove {c.name} key</button></>
           : keyFor === c.provider ? <form onSubmit={e => {e.preventDefault(); void useKey(c)}}>
@@ -97,6 +100,6 @@ export function QuickConnect({worldId}: {worldId: string}) {
     {waiting && <button type="button" className="primary-btn" disabled={busy} onClick={() => void confirm()}>I’ve signed in</button>}
     {message && <p role="status">{message}</p>}
     <label className="quick-connect-commands"><input type="checkbox" checked={commands} onChange={e => {allowCommands(worldId, e.target.checked); setCommands(e.target.checked)}}/>
-      <span>Let employees run commands on this computer (needed to build or test software)<small>Claude: off, employees only read and write files; on, they can run any command as you, without asking. Codex always runs commands inside its own sandbox.</small></span></label>
+      <span>Let employees run commands on this computer (needed to build or test software)<small>Claude: off, employees only read and write files; on, they can run any command as you, without asking. Codex always runs commands inside its own sandbox. Gemini edits files but never runs commands.</small></span></label>
   </section>;
 }

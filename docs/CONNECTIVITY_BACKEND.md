@@ -134,7 +134,7 @@ Provider IDs: openai, anthropic, google, openrouter, groq, deepseek, mistral, xa
 
 | Command | Arguments | Purpose |
 |---|---|---|
-| connectivity_create_cli_account | world_id, runtime, label | Create isolated profile (claude_code or codex) |
+| connectivity_create_cli_account | world_id, runtime, label | Create isolated profile (claude_code, codex or gemini) |
 | connectivity_cli_login | account_id | Launch official sign-in for that profile |
 | connectivity_cli_status | account_id | Check authentication for that exact profile |
 | connectivity_run_cli | world_id, account_id?, employee_id?, work_id?, working_directory, prompt, permission_mode | Run a coding agent with pinned account and permissions |
@@ -174,7 +174,7 @@ Existing databases migrate forward from their current user_version; fresh databa
 ## Security and operational boundaries
 
 - No arbitrary shell executable, provider URL or CLI argument is accepted from the frontend.
-- The only supported CLI runtimes are claude_code and codex.
+- The only supported CLI runtimes are claude_code, codex and gemini.
 - The frontend never receives API keys or decrypted credentials.
 - Employee execution requires active employee status, same-world account grants and (when supplied) ready work owned by or assigned to that employee.
 - Archived worlds are rejected for new employee account grants and employee execution.

@@ -264,7 +264,8 @@ pub fn connectivity_create_cli_account(
     let (provider_id, isolation) = match runtime.as_str() {
         "claude_code" => ("anthropic", "claude_config_dir"),
         "codex" => ("openai", "codex_home"),
-        _ => return Err("Choose Claude Code or Codex.".into()),
+        "gemini" => ("google", "gemini_home"),
+        _ => return Err("Choose Claude Code, Codex or Gemini.".into()),
     };
     if !safe_label(&label) {
         return Err("Account name must be 1–80 characters.".into());
@@ -327,6 +328,8 @@ pub fn connectivity_cli_login(account_id: String, db: State<crate::Db>) -> R<()>
             "CLAUDE_CONFIG_DIR",
         ),
         "codex" => ("codex", vec!["login".to_string()], "CODEX_HOME"),
+        // Gemini has no login command: its own first screen offers "Sign in with Google".
+        "gemini" => ("gemini", vec![], "GEMINI_CLI_HOME"),
         _ => return Err("Unsupported CLI runtime.".into()),
     };
     let cli = crate::terminal_accounts::install(provider)?.ok_or(format!(
@@ -334,7 +337,19 @@ pub fn connectivity_cli_login(account_id: String, db: State<crate::Db>) -> R<()>
     ))?;
     let profile_path = PathBuf::from(profile);
     fs::create_dir_all(&profile_path).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI profile unavailable.")?;
-    let mut command = cli.command();
+    let mut command = if runtime == "gemini" {
+        // Its sign-in screen needs a real keyboard console, which only "start" gives a window app's child.
+        let target = cli.command();
+        let parts: Vec<String> = std::iter::once(target.get_program()).chain(target.get_args()).map(|p| p.to_string_lossy().into_owned()).collect();
+        if parts.iter().any(|p| p.contains(['&', '|', '<', '>', '^', '%', '"'])) {
+            return Err("Gemini is installed in a folder this app cannot open safely.".into());
+        }
+        let mut start = std::process::Command::new("cmd");
+        start.args(["/c", "start", "Sign in with Google"]).args(parts);
+        start
+    } else {
+        cli.command()
+    };
     command
         .args(args)
         .env(env_name, &profile_path)
@@ -515,6 +530,14 @@ pub async fn connectivity_cli_status(account_id: String, db: State<'_, crate::Db
         .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI account not found.")?
     };
     let profile_path = PathBuf::from(profile);
+    if runtime == "gemini" {
+        // shortcut: Gemini has no status command, so the saved Google sign-in file stands for it; an expired sign-in shows up when work runs.
+        let authenticated = fs::metadata(profile_path.join(".gemini").join("oauth_creds.json")).is_ok_and(|m| m.len() > 0);
+        let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+        conn.execute("UPDATE provider_accounts SET status=?1,updated_at=unixepoch() WHERE id=?2", params![if authenticated { "connected" } else { "needs_auth" }, account_id])
+            .map_err(|_| "Could not update CLI account status.")?;
+        return Ok(authenticated);
+    }
     let (provider, args, env_name) = match runtime.as_str() {
         "claude_code" => (
             "claude",
@@ -736,7 +759,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
     }
 
     #[cfg(windows)]
@@ -1263,6 +1286,11 @@ pub async fn connectivity_run_cli(
                 ];
                 ("codex", args, "CODEX_HOME")
             }
+            "gemini" => {
+                // Not a terminal, so Gemini runs once on the prompt from stdin. It may edit files but never runs commands unasked.
+                let mode = if permission_mode == "read_only" { "plan" } else { "auto_edit" };
+                ("gemini", vec!["--approval-mode".to_string(), mode.into()], "GEMINI_CLI_HOME")
+            }
             _ => return Err("Unsupported CLI runtime.".into()),
         };
         let cli =
@@ -1732,7 +1760,7 @@ mod connectivity_backend_tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
         let accepts_cancelled: bool = conn.execute(
             "INSERT INTO connectivity_executions(id,world_id,account_id,runtime,working_directory,permission_mode,status) VALUES('cancelled-test','w','a','codex','C:/workspace','read_only','cancelled')", [],
         ).is_ok();

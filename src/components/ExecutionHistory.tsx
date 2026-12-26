@@ -243,7 +243,7 @@ function History(props:Props){
   const groups={
     employeeId:new Map((props.employees??[]).map(p=>[p.id,p.name])),
     accountId:new Map(accounts.map(a=>[a.id,a.label])),
-    runtime:new Map(["codex","claude_code"].map(k=>[k,runtimeLabel(k)])),
+    runtime:new Map(["codex","claude_code","gemini"].map(k=>[k,runtimeLabel(k)])),
     status:new Map(["queued","running","succeeded","failed","cancelled","timed_out","interrupted"].map(k=>[k,statusLabel(k)]))
   };
   for(const r of rows){

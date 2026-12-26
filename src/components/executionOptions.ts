@@ -5,7 +5,7 @@ export function readyAssignments<T extends Pick<Work,"owner"|"contributor"|"stat
 }
 
 export function connectedCliGrants<T extends {runtime:string|null;status:string}>(grants:T[]):T[] {
-  return grants.filter(grant=>(grant.runtime==="codex"||grant.runtime==="claude_code")&&grant.status==="connected");
+  return grants.filter(grant=>["codex","claude_code","gemini"].includes(grant.runtime??"")&&grant.status==="connected");
 }
 
 export const historyFields=["employee_id","account_id","runtime","status"] as const;

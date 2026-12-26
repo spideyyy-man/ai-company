@@ -1,0 +1,102 @@
+/* A company is one full-window 3D world. Nothing is a page: the bars, the dock and every panel float over the world. */
+/* Narrower than the app window can get: the plain page, one thing at a time. */
+@media(max-width:799.98px){
+  .pal-workforce[data-sheet]>:is(.pal-hall,.pw-bar),.company-workspace:has(>.company-settings:not([hidden]))>.workspace-body{display:none}
+}
+@media(min-width:800px){
+body:has(.company-workspace){overflow:hidden}
+.palace-page:has(.company-workspace){
+  position:fixed;inset:0;max-width:none;padding:0;display:block;overflow:hidden;background:#101820;
+  & .company-workspace,& .workspace-body>.pal-workforce{position:static;display:block;margin:0;padding:0;border:0;background:none;box-shadow:none}
+  & .pal-workforce>p{position:fixed;inset:0;display:grid;place-items:center}
+  &>p[role=alert]{position:fixed;z-index:50;top:154px;left:0;right:0;margin-inline:auto;width:min(560px,calc(100vw - 32px));padding:8px 12px;background:#12201eea;border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 6px 22px #0006}
+
+  /* Row 1: app and company on the left, settings on the right. */
+  & .company-masthead{position:fixed;z-index:20;top:10px;left:12px;flex-wrap:nowrap;gap:10px;padding:5px 10px;background:#12201eea;border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 6px 22px #0006}
+  & .company-masthead h1{font-size:15px;white-space:nowrap}
+  & .company-masthead h1 svg{padding:4px}
+  & .company-switcher{flex-wrap:nowrap}
+  & .company-switcher label{font-size:0;gap:0}
+  & .company-switcher select{font-size:14px;min-height:32px;padding-block:4px;width:clamp(150px,16vw,240px)}
+  & .company-switcher button{min-height:32px;padding:4px 9px;font-size:13px;white-space:nowrap}
+  & .workspace-identity{flex:none;gap:0}
+  & .workspace-heading{position:fixed;z-index:20;top:10px;right:12px;display:flex;align-items:center;gap:0;margin:0;min-height:0;padding:5px 8px;background:#12201eea;border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 6px 22px #0006}
+  & .workspace-heading:not(:has(button,small)){padding:0;border:0;background:none;box-shadow:none}
+  & .workspace-identity h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  & .workspace-heading button{min-height:32px;padding:4px 9px;font-size:13px}
+
+  /* Row 2: where you are on the left, the company's records on the right. */
+  & .pw-heading{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  & .pw-nav{position:fixed;z-index:20;top:58px;right:12px;gap:2px;padding:4px;border-bottom:0;background:#12201eea;border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 6px 22px #0006}
+  & .workspace-body .pal-workforce .pw-nav button{min-height:32px;padding:4px 10px;font-size:13px;border-radius:8px}
+  & .workspace-body .pal-workforce .pw-nav button[aria-pressed=true]{box-shadow:none;background:#cfac73;color:#17262d!important}
+  & .hq-path>*{flex-shrink:0}
+  & .hq-path>:last-child{min-width:4ch;flex-shrink:1}
+  & .hq-path{position:fixed;z-index:20;top:58px;left:12px;margin:0;padding:2px 10px;max-width:calc(100vw - 700px);flex-wrap:nowrap;overflow:hidden;background:#12201eea;border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 6px 22px #0006}
+
+  /* Left rail: places to go. */
+  & .pal-workforce>.pw-bar{position:fixed;z-index:20;top:106px;left:12px;width:220px;padding:6px 8px;background:#12201eea;border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 6px 22px #0006}
+  & .pal-workforce>.pw-bar label{display:grid;gap:2px;width:100%;font-size:12px;color:#c2d8d6}
+  & .pal-workforce>.pw-bar select{min-height:32px;padding-block:4px;font-size:14px}
+  & .hud-rail{position:fixed;z-index:20;top:186px;left:12px;width:220px;max-height:calc(100vh - 290px);overflow:auto;display:grid;gap:6px;align-content:start;padding:8px;background:#12201eea;border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 6px 22px #0006}
+  & .hud-rail .pw-actions{display:grid;gap:2px}
+  /* In a room, its desk and people sit on the right so the left of the room stays clickable. */
+  & .hud-room{position:fixed;z-index:20;top:106px;right:12px;width:260px;max-height:calc(100vh - 232px);overflow:auto;display:grid;gap:6px;align-content:start;padding:8px;background:#12201eea;border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 6px 22px #0006}
+  & .hq-stage:has(.drawer,.reception,.hq-directory)~.hud-rail .hud-room{right:444px}
+  & .pal-workforce :is(.hud-rail,.hud-rail .pw-actions,.hud-room)>button:not(.primary-btn){min-height:30px;padding:4px 8px;font-size:13px;text-align:left;background:transparent;border-color:transparent;color:#eef6f1}
+  & .pal-workforce .hud-rail button:not(.primary-btn):hover{border-color:#cfac73}
+  & .hud-room p{font-size:13px}
+  & .department-desk{position:fixed;z-index:30;top:106px;left:244px;margin:0;width:min(640px,calc(100vw - 268px));max-height:calc(100vh - 200px);overflow:auto;background:#152226f7;border:2px solid #cfac73;box-shadow:0 18px 50px #000a}
+
+  /* The world itself. */
+  /* Not a stacking context: its panels rise above the bars while the canvas stays below them. */
+  & .hq-stage{position:absolute;inset:0;container-type:normal;background:#101820}
+  & .hq-stage :is(.drawer,.reception,.hq-directory){z-index:30}
+  & .hq-stage:not(:has(.pal-viewport)){padding:106px 250px 96px;overflow:auto}
+  & .hq-stage>p[role=status]{margin:auto;padding:16px;text-align:center}
+  & .pal-viewport{height:100vh;margin:0;border-radius:0}
+  & .hq-loading{top:106px;left:244px}
+  & .pal-hall .hq-stage :is(.drawer,.reception){top:106px;max-height:calc(100% - 232px)}
+  & .hq-stage .hq-directory:not(:has(+p),:last-child){position:absolute;order:0;top:106px;width:min(320px,calc(100% - 24px));max-height:calc(100% - 232px);margin:0;box-shadow:0 8px 28px #061a1b55}
+  & .hq-stage .campus-location,& .hq-stage .campus-location[data-room]{left:14px;bottom:14px;transform:none;width:auto;max-width:430px;text-align:left;border:0;border-left:3px solid #f1c58b;border-radius:0 6px 6px 0}
+
+  /* Bottom: what you can do, then the camera. */
+  & .campus-toolbar{position:fixed;z-index:22;left:460px;right:12px;bottom:14px;justify-content:center;gap:6px;padding:0;background:none;border:0}
+  & .pal-workforce .pal-hall :is(.campus-toolbar,.campus-atlas)>button:not(.primary-btn){background:#12201eea;border:1px solid #ffffff2b;color:#fff5e0}
+  & .pal-workforce .pal-hall :is(.campus-toolbar,.campus-atlas)>button{border-radius:999px;padding:9px 16px;box-shadow:0 6px 22px #0006}
+  & .campus-map{top:auto;bottom:calc(100% + 8px);left:auto;right:0}
+  & .pal-hall>.pw-actions[aria-label="Camera controls"]{position:fixed;z-index:20;right:12px;bottom:66px;align-items:center;flex-wrap:nowrap;gap:6px;padding:5px 8px;font-size:13px;background:#12201eea;border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 6px 22px #0006}
+  & .pal-hall>.pw-actions[aria-label="Camera controls"] label{display:flex;align-items:center;gap:6px;white-space:nowrap}
+  & .pal-hall>.pw-actions[aria-label="Camera controls"] select{width:auto;min-height:30px;padding-block:3px}
+  & .pal-workforce .pal-hall>.pw-actions[aria-label="Camera controls"] button:not(.primary-btn){min-height:30px;padding:3px 9px;font-size:13px;white-space:nowrap}
+  & .hud-hint{position:fixed;z-index:19;right:12px;bottom:122px;max-width:300px;text-align:right;font-size:12px;color:#f3f7f4;text-shadow:0 1px 3px #000,0 0 8px #000;pointer-events:none}
+  & .hq-stage:has(.drawer,.reception,.hq-directory)~.hud-hint{display:none}
+  & .pal-hall>p[role=status]{position:fixed;z-index:21;right:12px;bottom:160px;max-width:300px;padding:6px 10px;background:#12201eea;border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 6px 22px #0006}
+
+  /* Notices rise above the dock, like in a game. */
+  & .world-toasts{position:fixed;z-index:45;left:0;right:0;bottom:118px;margin-inline:auto;width:min(560px,calc(100vw - 32px));display:grid;gap:6px;pointer-events:none}
+  & .world-toasts>*{pointer-events:auto;margin:0;padding:8px 12px;background:#12201eea;border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 6px 22px #0006}
+  & .company-welcome{position:fixed;z-index:44;top:106px;left:250px;width:min(560px,calc(100vw - 720px));flex-wrap:nowrap;background:#12201eea;border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 6px 22px #0006}
+  & .company-welcome p{flex:1;color:#eef6f1}
+  &:has(.world-sheet:not([hidden]),.hud-room) .company-welcome{display:none}
+
+  /* Records and settings open as a sheet over the world. */
+  & .world-sheet{position:fixed;z-index:40;top:106px;left:0;right:0;margin:0 auto;width:min(1120px,calc(100vw - 32px));max-height:calc(100vh - 122px);overflow:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start;padding:0 20px 20px;background:#141b21;border:1px solid #cfac7366;border-radius:14px;box-shadow:0 24px 70px #000c}
+  & .world-sheet[hidden]{display:none}
+  & .company-settings.world-sheet{z-index:41;padding-top:14px}
+  & .sheet-title{position:sticky;z-index:2;top:0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:12px 8px;background:#141b21}
+  & .sheet-title strong{font:650 19px var(--display)}
+  & .pal-workforce[data-sheet] :is(.campus-toolbar,.hud-rail,.hud-room,.hud-hint,.hq-path,.pal-hall>.pw-actions[aria-label="Camera controls"]),& .pal-workforce[data-sheet]>.pw-bar{display:none}
+
+  @media(max-width:1180px){
+    & .pw-nav button svg{display:none}
+    & .company-masthead h1{font-size:0;gap:0}
+    & .campus-location span{display:none}
+    & .campus-toolbar{left:250px}
+    & .hq-path{max-width:calc(100vw - 520px)}
+    & .hq-stage:not(:has(.pal-viewport)){padding-inline:16px}
+    & .pal-hall>.pw-actions[aria-label="Camera controls"]{bottom:116px;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100vw - 280px)}
+    & .hud-hint,& .world-toasts{bottom:168px}
+  }
+}
+}

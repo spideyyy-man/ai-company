@@ -18,6 +18,7 @@ pub(crate) fn install(provider: &str) -> R<Option<Cli>> {
         "agy" => ("agy", None),
         "claude" => ("claude", None),
         "codex" => ("codex", Some("@openai/codex")),
+        "gemini" => ("gemini", Some("@google/gemini-cli")),
         "opencode" => ("opencode", Some("opencode-ai")),
         "pi" => ("pi", Some("@earendil-works/pi-coding-agent")),
         "freepi" => ("free-pi-cli", Some("free-pi-cli")),

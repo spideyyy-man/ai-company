@@ -178,7 +178,6 @@ function CompanyPage({navigate}:{navigate:(action:()=>void)=>void}) {
     try {
       const world = await invoke<World>("palace_create_world", {...starterCompany, id: crypto.randomUUID()});
       updateWorld(world);
-      awaitingSetup.add(world.id);
       setWelcomeWorld(world.id);
       rememberCompany(world.id);
       select(world.id);
@@ -237,7 +236,7 @@ function CompanyPage({navigate}:{navigate:(action:()=>void)=>void}) {
       </header>
       {error && <p role="alert">{error}</p>}
       {selected?.id === welcomeWorld && <aside className="company-welcome" aria-label="First steps">
-        <p>Your company is ready. Reception, at the building’s entrance, is where you connect your AI, add departments and hire. Rename it in Company settings, or add another company from the World map.</p>
+        <p>Your company is ready. Walk to Reception at the building’s entrance, or press Reception below, to connect your AI, add departments and hire.</p>
         <Button variant="ghost" onClick={() => setWelcomeWorld(null)}>Dismiss setup tips</Button>
       </aside>}
       {selected ? <WorldDetails key={selected.id} world={selected} onChange={updateWorld}/> : <>

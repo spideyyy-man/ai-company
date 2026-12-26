@@ -1,5 +1,5 @@
 // Matches the registered Rust connectivity commands. Do not add unavailable metadata here.
-export type Runtime = "claude_code" | "codex";
+export type Runtime = "claude_code" | "codex" | "gemini";
 export type PermissionMode = "read_only" | "workspace_write";
 export type Scope = "employee" | "project" | "work";
 export interface ConnectedAccount {
@@ -64,5 +64,5 @@ export interface ConnectivityCommands {
   connectivity_execution_output: Contract<{worldId: string; executionId: string}, Execution>;
   connectivity_cancel_cli_execution: Contract<{worldId: string; executionId: string}, void>;
 }
-export const runtimeLabel = (runtime: string | null) => runtime === "claude_code" ? "Claude Code" : runtime === "codex" ? "Codex" : runtime || "API";
+export const runtimeLabel = (runtime: string | null) => runtime === "claude_code" ? "Claude Code" : runtime === "codex" ? "Codex" : runtime === "gemini" ? "Gemini" : runtime || "API";
 export const modeLabel = (mode: string | null) => mode === "read_only" ? "Read only" : mode === "workspace_write" ? "Workspace write" : mode || "Unavailable";

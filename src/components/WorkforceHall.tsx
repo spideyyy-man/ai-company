@@ -1,6 +1,6 @@
 import {countLabel} from "./countLabel";
 import {Realism,viewDpr} from "./Realism";
-import { CompanyNavigationContext, CompanySwitcher } from "./CompanySwitcher";
+import { CompanyNavigationContext } from "./CompanySwitcher";
 import {Component,useContext,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {Canvas} from "@react-three/fiber";
 import {NeutralToneMapping} from "three";
@@ -34,15 +34,15 @@ function Station({review,z,lines,onOpen}:{review?:boolean;z:number;lines:string[
  <Box p={[0,.53,0]} s={[3.7,1.06,.58]} c="#635343"/><Box p={[0,1.09,0]} s={[3.9,.08,.77]} c="#d0c0a1"/>
  <Box p={[0,1.77,-.26]} s={[3.35,1.19,.09]} c="#424b4e"/><Print lines={lines} w={3.22} h={1.08} y={1.77} z={-.20}/></group>
 }
-type Props={projectCount?:number;employees:Seat[];departments:{id:string;name:string}[];dept:string;board:Work[];onDept:(id:string)=>void;onSelect:(id:string)=>void;desk:ReactNode;renderDepartmentDesk?:(departmentId:string)=>ReactNode;heads?:[string,string][];archived?:boolean;giveWork?:(to:string)=>ReactNode;quickHire?:(departmentId?:string)=>ReactNode;setupRoom?:(departmentId?:string)=>ReactNode;connectAI?:ReactNode;approvals?:ReactNode};
-export default function WorkforceHall({projectCount,employees,departments,dept,board,onDept,onSelect,desk,renderDepartmentDesk,archived,giveWork,quickHire,setupRoom,connectAI,approvals,heads=[]}:Props){
+type Props={projectCount?:number;employees:Seat[];departments:{id:string;name:string}[];dept:string;board:Work[];onDept:(id:string)=>void;onSelect:(id:string)=>void;desk:ReactNode;renderDepartmentDesk?:(departmentId:string)=>ReactNode;heads?:[string,string][];archived?:boolean;giveWork?:(to:string)=>ReactNode;quickHire?:(departmentId?:string)=>ReactNode;setupRoom?:(departmentId?:string)=>ReactNode;connectAI?:ReactNode;approvals?:ReactNode;covered?:boolean};
+export default function WorkforceHall({projectCount,employees,departments,dept,board,onDept,onSelect,desk,renderDepartmentDesk,archived,giveWork,quickHire,setupRoom,connectAI,approvals,covered,heads=[]}:Props){
  const [assign,setAssign]=useState(""),[hiring,setHiring]=useState<string|null>(null);
  const [inbox,setInbox]=useState(false);
  const assignTo=(to:string)=>{setInbox(false);if(document.pointerLockElement)document.exitPointerLock();setReception("");setHiring(null);setSetup(null);setAssign(to)};
  const hireInto=(id:string)=>{setInbox(false);if(document.pointerLockElement)document.exitPointerLock();setReception("");setAssign("");setSetup(null);setHiring(id)};
  const [setup,setSetup]=useState<string|null>(null);
  const configure=(id:string)=>{setInbox(false);if(document.pointerLockElement)document.exitPointerLock();setReception("");setAssign("");setHiring(null);setSetup(id)};
- const [lost,lose]=useState(false),[wide,expand]=useState(false),[spot,setSpot]=useState(""),[reset,setReset]=useState(0),[person,inspect]=useState(""),[panel,show]=useState(false);
+ const [lost,lose]=useState(false),[spot,setSpot]=useState(""),[reset,setReset]=useState(0),[person,inspect]=useState(""),[panel,show]=useState(false);
  const navigation=useContext(CompanyNavigationContext);
  const company=navigation?.current;
  const [reception,setReception]=useState<""|"ai"|"teams"|"people">(()=>company&&awaitingSetup.has(company.id)?"ai":"");
@@ -57,8 +57,9 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
  // A panel floats over the 3D view: bring it on screen, focus it, and give focus back on close.
  const openPanel=reception?"reception":inbox?"inbox":assign?"assign":hiring!==null?"hiring":setup!==null?"setup":"";
  useEffect(()=>{
-   if(!openPanel)return;
    const before=document.activeElement as HTMLElement|null;
+   // A sheet open over the world keeps the keyboard.
+   if(!openPanel||before?.closest(".world-sheet"))return;
    const stage=viewport.current?.closest(".hq-stage")??document.querySelector(".hq-stage");
    stage?.scrollIntoView({block:"nearest"});
    stage?.querySelector<HTMLElement>(".drawer button, .reception button")?.focus({preventScroll:true});
@@ -127,8 +128,7 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
  const location=inside?.name??(position.entrance?"Headquarters entrance":position.zone==="lobby"&&spot!=="director"?"Headquarters lobby":position.zone==="gallery"&&spot!=="review"?"Department gallery":department?.name??({lobby:"Headquarters lobby",director:"Director’s desk",review:"Review observatory",lake:"Valley terrace"}[spot]??"Arrival overlook"));
  const currentJobs=dept?departmentWork(dept,seats,board).open:board.filter(job=>job.state!=="accepted"&&job.state!=="cancelled");
 
- return <section className={"pal-hall"+(wide?" office-expanded":"")} aria-label="Workforce hall" onKeyDown={e=>{if(e.key==="Escape"){expand(false);inspect("");show(false)}}}>
- {wide&&<CompanySwitcher/>}
+ return <section className="pal-hall" aria-label="Workforce hall" onKeyDown={e=>{if(e.key==="Escape"){inspect("");show(false)}}}>
  <nav className="hq-path" aria-label="World location">
    {navigation&&<button type="button" onClick={()=>navigation.showDirectory()}>World</button>}
    {company&&<button type="button" title={company.name} onClick={()=>travel("")}>{company.name}</button>}
@@ -138,9 +138,10 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
    {chosen&&<span>{chosen.name}</span>}
  </nav>
  {mouseFeedback&&<p role="status">{mouseFeedback}</p>}
- <div className="pw-actions campus-toolbar">{openReception&&<button className="primary-btn" onClick={openReception}>Reception</button>}<button onClick={openInbox}>Approvals · {pending.length}</button><CampusMap level={level} rooms={floor.rooms} end={floor.end} dept={dept} spot={spot} marker={mapMarker} travel={travel} visit={visit}/><button onClick={()=>travel("")}>Arrival overlook</button>{giveWork&&!archived&&<button className="primary-btn" onClick={()=>assignTo(dept?"dept:"+dept:"director")}>Give work</button>}{quickHire&&!archived&&<button onClick={()=>hireInto(dept)}>Hire</button>}{setupRoom&&!archived&&<button onClick={()=>configure(dept)}>{dept?"Set up this room":"Add department"}</button>}<button onClick={()=>visit("director")}>Talk to the director</button><button onClick={()=>visit("review")}>Review room · {pending.length} waiting</button><button onClick={()=>visit("lake")}>Valley terrace</button><button aria-pressed={!!sound} onClick={()=>{if(sound)setSound(null);else {const ctx=new AudioContext();void ctx.resume();setSound(ctx)}}}>{sound?"Mute office":"Office sound"}</button><button aria-pressed={wide} onClick={()=>expand(v=>!v)}>{wide?"Exit expanded view":"Expand campus"}</button></div>
+ <div className="pw-actions campus-toolbar">{openReception&&<button className="primary-btn" onClick={openReception}>Reception</button>}<button onClick={openInbox}>Approvals · {pending.length}</button><CampusMap level={level} rooms={floor.rooms} end={floor.end} dept={dept} spot={spot} marker={mapMarker} travel={travel} visit={visit}/>{giveWork&&!archived&&<button className="primary-btn" onClick={()=>assignTo(dept?"dept:"+dept:"director")}>Give work</button>}{quickHire&&!archived&&<button onClick={()=>hireInto(dept)}>Hire</button>}{setupRoom&&!archived&&<button onClick={()=>configure(dept)}>{dept?"Set up this room":"Add department"}</button>}</div>
  <div className="hq-stage" onKeyDown={e=>{if(e.key==="Escape"&&(assign||inbox||hiring!==null||setup!==null)){e.stopPropagation();setAssign("");setHiring(null);setSetup(null);setInbox(false)}}}>
- {chosen&&<aside className="pw-inspector drawer"><h4>{chosen.name}</h4><p>{chosen.role} · {activity(chosen.id,chosen.status,board).label}</p><p>{activity(chosen.id,chosen.status,board).task}</p>{giveWork&&!archived&&<button className="primary-btn" onClick={()=>assignTo("emp:"+chosen.id)}>Give work to {chosen.name}</button>} <button onClick={()=>onSelect(chosen.id)}>Open employee profile</button> <button onClick={()=>inspect("")}>Close employee card</button></aside>}
+ {/* A sheet over the world replaces the world's own panels. */}
+ {!covered&&<>{chosen&&<aside className="pw-inspector drawer"><h4>{chosen.name}</h4><p>{chosen.role} · {activity(chosen.id,chosen.status,board).label}</p><p>{activity(chosen.id,chosen.status,board).task}</p>{giveWork&&!archived&&<button className="primary-btn" onClick={()=>assignTo("emp:"+chosen.id)}>Give work to {chosen.name}</button>} <button onClick={()=>{inspect("");onSelect(chosen.id)}}>Open employee profile</button> <button onClick={()=>inspect("")}>Close employee card</button></aside>}
  {assign&&giveWork&&<aside className="pw-inspector drawer"><button onClick={()=>setAssign("")}>Close</button>{giveWork(assign)}</aside>}
  {setup!==null&&setupRoom&&<aside className="pw-inspector drawer"><button onClick={()=>setSetup(null)}>Close</button>{setupRoom(setup||undefined)}</aside>}
  {hiring!==null&&quickHire&&<aside className="pw-inspector drawer"><button onClick={()=>setHiring(null)}>Close</button>{quickHire(hiring||undefined)}</aside>}
@@ -152,7 +153,7 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
    {reception==="ai"?connectAI:reception==="teams"?setupRoom?.():quickHire?.()}
  </aside>}
  {directory&&<LobbyDirectory floors={floors} level={level} roster={roster} board={board} projectCount={projectCount} travel={travel}
-   close={()=>{openDirectory(false);viewport.current?.querySelector("canvas")?.focus({preventScroll:true});}}/>}
+   close={()=>{openDirectory(false);viewport.current?.querySelector("canvas")?.focus({preventScroll:true});}}/>}</>}
  {!lost&&hasWebGL()&&building!=="failed"?<Recovery><div ref={viewport} className="pal-viewport">
  <Canvas shadows="percentage" dpr={viewDpr()} camera={{position:[0,6.42,32],fov:65,near:.08,far:700}} gl={{antialias:true,alpha:false,toneMapping:NeutralToneMapping}} onCreated={({gl})=>{gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true;gl.domElement.addEventListener("webglcontextlost",()=>lose(true),{once:true})}}>
  <color attach="background" args={["#b8d5d8"]}/><fog attach="fog" args={["#c2cfd6",70,260]}/><hemisphereLight args={["#d5e7fc","#a09c94",.8]}/>
@@ -165,7 +166,7 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
  <pointLight position={[0,2.98,1]} color="#ffdbac" intensity={16} distance={13}/>
  <CoveredGallery upper={level>0} rooms={floor.rooms} end={floor.end} onEnter={travel}/>
  {level>0?<UpperGallery rooms={floor.rooms} end={floor.end} level={level} onLift={()=>visit("lobby")}/>:<Station review z={floor.end+.42} lines={["Delivery & review",pending.length+" waiting for review",latest[0]?.title??"No deliveries yet"]} onOpen={()=>visit("review")}/>}
- {floor.rooms.map(room=><Room key={room.id} room={room} people={roster.filter(p=>p.departmentId===room.id)} board={board} onEnter={()=>travel(room.id)} onOpenBoard={()=>boardFor(room.id)} onPerson={id=>{if(dept!==room.id)travel(room.id);inspect(id)}} onHire={quickHire&&!archived?()=>hireInto(room.id):undefined} headId={departmentHead(roster,room.id,heads)?.id}/>)}
+ {floor.rooms.map(room=><Room key={room.id} room={room} people={roster.filter(p=>p.departmentId===room.id)} board={board} onEnter={()=>travel(room.id)} onOpenBoard={()=>boardFor(room.id)} onPerson={id=>{if(dept!==room.id)travel(room.id);setReception("");inspect(id)}} onHire={quickHire&&!archived?()=>hireInto(room.id):undefined} headId={departmentHead(roster,room.id,heads)?.id}/>)}
  {reviewers.map((r,index)=><ReviewWalk key={r.person.id+r.work.id} {...r} end={floor.end+(level?6.45:0)} index={index} open={()=>visit("review")}/>)}
  </group>
  <OfficeWalk level={level} rooms={floor.rooms} end={floor.end} destination={destination} reset={reset} mode={mode} viewReset={viewReset} mapMarker={mapMarker} onLocation={reached}/>
@@ -179,9 +180,11 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
      <option value="walk">Walk</option><option value="inspect">Inspect location</option><option value="overview">Campus overview</option>
    </select></label>
    <button type="button" onClick={resetCamera}>Reset camera</button>
+   <button aria-pressed={!!sound} onClick={()=>{if(sound)setSound(null);else {const ctx=new AudioContext();void ctx.resume();setSound(ctx)}}}>{sound?"Mute office":"Office sound"}</button>
    {mode==="walk"&&!lost&&hasWebGL()&&<button type="button" aria-pressed={mouseLocked} onClick={()=>void captureMouse()}>{mouseLocked?"Release mouse":"Capture mouse"}</button>}
  </div>
- <small>{mode==="walk"?"WASD or scroll to walk, Shift to move faster, drag to look, and Page Up or Page Down to tilt. Escape releases the mouse.":"Drag to rotate, scroll to zoom, and right-drag to pan. Choose Walk to return to your previous position."}</small>
- {dept?<>{renderDepartmentDesk&&<><button aria-expanded={panel} onClick={()=>show(!panel)}>{panel?"Close department desk":"Open department desk"}</button>{panel&&<section ref={workDesk} tabIndex={-1} className="department-desk" aria-label="Department desk">{renderDepartmentDesk(dept)}</section>}</>}<button onClick={()=>travel("")}>Back to overlook</button>{!seats.length&&<p>This room is empty.{quickHire&&!archived&&<> <button onClick={()=>hireInto(dept)}>Hire someone here</button></>}</p>}<StationRoster key={dept} seats={seats} board={board} onSelect={onSelect}/></>:<div className="pw-actions" role="group" aria-label="Department rooms">{departments.map(d=><button key={d.id} onClick={()=>travel(d.id)}>Enter {d.name} · {countLabel(roster.filter(e=>e.departmentId===d.id).length,"employee")}</button>)}</div>}
+ <small className="hud-hint">{mode==="walk"?"WASD or scroll to walk, Shift to move faster, drag to look, and Page Up or Page Down to tilt. Escape releases the mouse.":"Drag to rotate, scroll to zoom, and right-drag to pan. Choose Walk to return to your previous position."}</small>
+ <div className="hud-rail"><div className="pw-actions" role="group" aria-label="Places"><button onClick={()=>travel("")}>Arrival overlook</button><button onClick={()=>visit("director")}>Talk to the director</button><button onClick={()=>visit("review")}>Review room · {pending.length} waiting</button><button onClick={()=>visit("lake")}>Valley terrace</button></div>
+ {dept?<div className="hud-room">{renderDepartmentDesk&&<><button aria-expanded={panel} onClick={()=>show(!panel)}>{panel?"Close department desk":"Open department desk"}</button>{panel&&!covered&&<section ref={workDesk} tabIndex={-1} className="department-desk" aria-label="Department desk">{renderDepartmentDesk(dept)}</section>}</>}<button onClick={()=>travel("")}>Back to overlook</button>{!seats.length&&<p>This room is empty.{quickHire&&!archived&&<> <button onClick={()=>hireInto(dept)}>Hire someone here</button></>}</p>}<StationRoster key={dept} seats={seats} board={board} onSelect={onSelect}/></div>:<div className="pw-actions" role="group" aria-label="Department rooms">{departments.map(d=><button key={d.id} onClick={()=>travel(d.id)}>Enter {d.name} · {countLabel(roster.filter(e=>e.departmentId===d.id).length,"employee")}</button>)}</div>}</div>
  </section>
 }

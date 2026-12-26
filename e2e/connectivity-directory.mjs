@@ -224,8 +224,7 @@ await visit(async page => {
   await page.getByRole("heading",{name:"Warehouse Planner",exact:true}).waitFor();
   await page.getByRole("button",{name:"3D world",exact:true}).press("Enter");
   console.log("PASS: WebGL-disabled keyboard route from world list to lobby, department and employee profile");
-  await hall.getByRole("button",{name:"Expand campus",exact:true}).click();
-  await hall.getByLabel("Switch company",{exact:true}).selectOption(worldId);
+  await page.getByLabel("Switch company",{exact:true}).selectOption(worldId);
   await page.getByRole("heading",{name:"Connectivity QA",exact:true}).waitFor();
   await page.getByRole("button",{name:"People",exact:true}).press("Enter");
   await page.getByRole("button",{name:/Memory Reviewer.*Reviewer/}).waitFor();

@@ -19,7 +19,7 @@ fn init(mut c: Connection) -> Result<Connection> {
             tx.execute_batch(sql)?
         }
         tx.execute_batch("PRAGMA application_id=1095320399;PRAGMA user_version=1;")?
-    } else if !(1..=16).contains(&ver)
+    } else if !(1..=17).contains(&ver)
         || tx.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? != 1095320399
     {
         return Err(rusqlite::Error::InvalidQuery);
@@ -88,6 +88,14 @@ fn init(mut c: Connection) -> Result<Connection> {
         tx.execute_batch(include_str!("department_heads_v16.sql"))?;
         tx.execute_batch("PRAGMA user_version=16;")?;
     }
+    if ver < 17 {
+        // Gemini joins the agents. Loosening a CHECK needs no table rebuild: this is SQLite's documented schema edit.
+        tx.execute_batch("PRAGMA writable_schema=ON;
+            UPDATE sqlite_master SET sql=replace(replace(sql,'''claude_code'',''codex'')','''claude_code'',''codex'',''gemini'')'),'''claude_config_dir'',''codex_home'')','''claude_config_dir'',''codex_home'',''gemini_home'')')
+             WHERE type='table' AND name IN ('cli_environments','connectivity_executions');
+            PRAGMA writable_schema=RESET;
+            PRAGMA user_version=17;")?;
+    }
     tx.commit()?;
     Ok(c)
 }
@@ -115,6 +123,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gemini_is_an_allowed_agent_after_upgrade() {
+        // Opened twice: the upgraded database must open again on the next launch.
+        let c = init(memory()).unwrap();
+        c.execute_batch("INSERT INTO connectivity_executions(id,world_id,account_id,runtime,working_directory,permission_mode,status) VALUES('g','w','a','gemini','.','read_only','succeeded')").unwrap();
+        assert!(c.execute_batch("INSERT INTO connectivity_executions(id,world_id,account_id,runtime,working_directory,permission_mode,status) VALUES('x','w','a','other','.','read_only','succeeded')").is_err());
+        let sql: String = c.query_row("SELECT sql FROM sqlite_master WHERE name='cli_environments'", [], |r| r.get(0)).unwrap();
+        assert!(sql.contains("'codex','gemini')") && sql.contains("'codex_home','gemini_home')"));
+        assert_eq!(c.query_row("PRAGMA integrity_check", [], |r| r.get::<_,String>(0)).unwrap(), "ok");
+    }
+
+    #[test]
     fn version_twelve_runs_keep_unknown_capture_status_on_upgrade() {
         let c = memory();
         c.execute_batch("INSERT INTO connectivity_executions(id,world_id,account_id,runtime,working_directory,permission_mode,status,output) VALUES('old','w','a','codex','.','read_only','succeeded','ordinary [stdout truncated at 512 KiB]'); DROP TABLE department_heads; DROP TABLE department_device_skills; DROP TRIGGER palace_snapshot_delivery_criteria; DROP TABLE palace_review_evidence; ALTER TABLE palace_deliveries DROP COLUMN work_revision; ALTER TABLE palace_deliveries DROP COLUMN criteria_snapshot; ALTER TABLE connectivity_executions DROP COLUMN output_truncated; ALTER TABLE connectivity_executions DROP COLUMN error_truncated; PRAGMA user_version=12;").unwrap();
@@ -128,7 +147,7 @@ mod tests {
     fn v8_project_links_and_areas_survive_upgrade_and_reopen() {
         let c = memory();
         assert!(c.execute_batch(include_str!("company_project_v9_down.sql")).is_err());
-        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_,i64>(0)).unwrap(), 16);
+        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_,i64>(0)).unwrap(), 17);
         empty_features_to_v9(&c);
         c.execute_batch("INSERT INTO palace_worlds(id,name,description) VALUES('w','First',''),('z','Second','');
             INSERT INTO projects(id,name) VALUES('p','Project');

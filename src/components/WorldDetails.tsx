@@ -172,11 +172,11 @@ export function WorldDetails({world,onChange}:{
       </div>
       {!settingsOpen&&<Button variant="ghost" onClick={focusSettings}><Settings2 size={16}/>Company settings</Button>}
     </header>
-    <div hidden={settingsOpen} className="workspace-body">
+    <div className="workspace-body">
     <Workforce key={world.id} worldId={world.id} archived={world.archived} accent={world.accent}
       projectCount={data?.assigned.length} projects={data?.assigned??[]} onProjectsChanged={()=>setReload(n=>n+1)}/>
     </div>
-    <section hidden={!settingsOpen} className="company-settings" aria-labelledby="company-settings-title">
+    <section hidden={!settingsOpen} className="company-settings world-sheet" aria-labelledby="company-settings-title">
       <div className="settings-title">
         <h3 id="company-settings-title" ref={settings} tabIndex={-1}>Company settings</h3>
         <Button variant="ghost" onClick={backToWorkspace} disabled={busy}><ArrowLeft size={16}/>Back to workspace</Button>
