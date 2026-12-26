@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { glideStep, locate, arrivalZ, groundHeight, campusRoute, canWalk, campusLandmarks, campusMapPosition, type DepartmentPlan } from "../scene/officeLayout";
+import { glideStep, glideReach, walkStep, locate, arrivalZ, groundHeight, campusRoute, canWalk, campusLandmarks, campusMapPosition, type DepartmentPlan } from "../scene/officeLayout";
 import {canWalkGallery,floorElevation,galleryRoute,landing} from "../scene/officeLayout";
 
 export type ViewMode = "walk" | "inspect" | "overview";
@@ -57,6 +57,15 @@ export function OfficeWalk({rooms,end,destination,reset,mode,viewReset,mapMarker
       controls.target.set(0,elevation+1,(12+end)/2);
       camera.position.copy(controls.target).add(new Vector3(27,30,Math.max(29,(12-end)*.68)));
     }
+    // Panning stays over the campus instead of drifting off into the valley.
+    const keepNear=()=>{
+      const target=controls.target;
+      const x=Math.max(-30,Math.min(30,target.x)),z=Math.max(end-10,Math.min(45,target.z));
+      if(x===target.x&&z===target.z)return;
+      camera.position.x+=x-target.x;camera.position.z+=z-target.z;
+      target.x=x;target.z=z;
+    };
+    controls.addEventListener("change",keepNear);
     controls.listenToKeyEvents(canvas);
     controls.update();
     orbit.current=controls;
@@ -113,12 +122,17 @@ export function OfficeWalk({rooms,end,destination,reset,mode,viewReset,mapMarker
     canvas.tabIndex=0;
     let pointer:{id:number;x:number;y:number}|null=null;
     const clear=()=>{keys.current.clear();pointer=null;glide.current=0;};
-    // Scrolling walks straight ahead; the page keeps its own scrolling until the view is clicked.
+    // Scrolling walks straight ahead. Where the page itself scrolls, it keeps the wheel until the view is clicked.
     const wheel=(event:WheelEvent)=>{
-      if(document.activeElement!==canvas&&document.pointerLockElement!==canvas)return;
+      const page=document.scrollingElement;
+      const pageScrolls=!!page&&page.scrollHeight>page.clientHeight+1&&getComputedStyle(document.body).overflowY!=="hidden";
+      if(event.ctrlKey||!event.deltaY||(pageScrolls&&document.activeElement!==canvas&&document.pointerLockElement!==canvas))return;
       event.preventDefault();
       route.current=[];wasNavigated.current=true;
-      glide.current=Math.max(-14,Math.min(14,glide.current-event.deltaY*(event.deltaMode?.5:.015)));
+      // Scrolling back against a glide stops it first instead of fighting what is left.
+      const push=-event.deltaY*(event.deltaMode?.5:.015);
+      if(push*glide.current<0)glide.current=0;
+      glide.current=Math.max(-glideReach,Math.min(glideReach,glide.current+push));
     };
     canvas.addEventListener("wheel",wheel,{passive:false});
     const unlock=()=>{ if(document.pointerLockElement!==canvas)clear(); };
@@ -209,11 +223,13 @@ export function OfficeWalk({rooms,end,destination,reset,mode,viewReset,mapMarker
         const step=dt*speed/Math.max(1,Math.hypot(forward,side));
         const [ahead,rest]=glideStep(glide.current,window.matchMedia("(prefers-reduced-motion: reduce)").matches?1:dt);
         glide.current=rest;
-        const x=point.x+(side*Math.cos(walk.yaw)-forward*Math.sin(walk.yaw))*step-Math.sin(walk.yaw)*ahead;
-        const z=point.z+(-forward*Math.cos(walk.yaw)-side*Math.sin(walk.yaw))*step-Math.cos(walk.yaw)*ahead;
+        const dx=(side*Math.cos(walk.yaw)-forward*Math.sin(walk.yaw))*step-Math.sin(walk.yaw)*ahead;
+        const dz=(-forward*Math.cos(walk.yaw)-side*Math.sin(walk.yaw))*step-Math.cos(walk.yaw)*ahead;
         const allowed=level?canWalkGallery:canWalk;
-        if(x!==point.x&&allowed(x,point.z,rooms,end))point.x=x;
-        if(z!==point.z&&allowed(point.x,z,rooms,end))point.z=z;
+        const next=walkStep(point,dx,dz,(x,z)=>allowed(x,z,rooms,end));
+        // A glide that has run into something ends there rather than pushing on.
+        if(ahead&&next.x===point.x&&next.z===point.z)glide.current=0;
+        point.x=next.x;point.z=next.z;
       }
       point.y=1.62+(level?elevation:groundHeight(point.z));
       camera.position.copy(point);

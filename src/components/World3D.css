@@ -96,7 +96,10 @@ body:has(.company-workspace){overflow:hidden}
     & .hq-path{max-width:calc(100vw - 520px)}
     & .hq-stage:not(:has(.pal-viewport)){padding-inline:16px}
     & .pal-hall>.pw-actions[aria-label="Camera controls"]{bottom:116px;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100vw - 280px)}
-    & .hud-hint,& .world-toasts{bottom:168px}
+    & .hud-hint,& .world-toasts{bottom:212px}
+    & .company-welcome{width:min(560px,calc(100vw - 262px))}
+    &:has(.hq-stage :is(.drawer,.reception,.hq-directory)) .company-welcome{display:none}
+    @media(max-width:960px){& .hq-stage:has(.drawer,.reception,.hq-directory)~.hud-rail .hud-room{display:none}}
   }
 }
 }

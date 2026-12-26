@@ -36,8 +36,26 @@ export function campusMapPosition(x:number,z:number,end:number){
   y:6+88*clamp((z-end)/(35-end)),
  };
 }
-/** One frame of a wheel glide: how far to move now and what is left, easing out. */
-export const glideStep=(left:number,dt:number):[number,number]=>{const move=Math.abs(left)<.02?left:left*(1-Math.exp(-dt*6));return [move,left-move]};
+/** How far a scroll can queue up (metres) and how fast it may carry the walker (metres a second). */
+export const glideReach=8,glideSpeed=9;
+/** One frame of a wheel glide: how far to move now and what is left, easing out and never faster than a run. */
+export const glideStep=(left:number,dt:number):[number,number]=>{
+ const eased=Math.abs(left)<.02?left:left*(1-Math.exp(-dt*6));
+ const move=Math.max(-glideSpeed*dt,Math.min(glideSpeed*dt,eased));
+ return [move,left-move];
+};
+/** Moves in short hops so a long frame cannot jump a wall, sliding along whichever axis stays open. */
+export function walkStep(from:{x:number;z:number},dx:number,dz:number,open:(x:number,z:number)=>boolean){
+ const hops=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.15));
+ let {x,z}=from;
+ for(let i=0;i<hops;i++){
+  const beforeX=x,beforeZ=z;
+  if(dx&&open(x+dx/hops,z))x+=dx/hops;
+  if(dz&&open(x,z+dz/hops))z+=dz/hops;
+  if(x===beforeX&&z===beforeZ)break;
+ }
+ return {x,z};
+}
 export const groundHeight=(z:number)=>Math.max(0,Math.min(4.8,(z-12)*.24));
 export const floorName=(index:number)=>index===0?"Ground floor":"Floor "+index;
 export const floorElevation=(index:number)=>index===0?0:5.6+(index-1)*4.2;
