@@ -355,6 +355,9 @@ pub fn connectivity_cli_login(account_id: String, db: State<crate::Db>) -> R<()>
         .env(env_name, &profile_path)
         .current_dir(&profile_path)
         .stdin(std::process::Stdio::null());
+    if runtime == "gemini" {
+        gemini_google_sign_in(&mut command);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -413,6 +416,12 @@ pub fn connectivity_set_model_enabled(
     Ok(())
 }
 /// The environment variable each agent reads its API key from when it runs without a sign-in.
+/// Gemini picks its sign-in from the environment when nobody is there to choose, and drops to
+/// ask-every-time permissions in a folder it has not been told to trust; the owner chose this folder.
+fn gemini_google_sign_in(command: &mut std::process::Command) {
+    command.env("GOOGLE_GENAI_USE_GCA", "true").env("GEMINI_CLI_TRUST_WORKSPACE", "true");
+}
+
 fn key_variable(cli: &str) -> &'static str {
     if cli == "codex" { "CODEX_API_KEY" } else { "ANTHROPIC_API_KEY" }
 }
@@ -1303,6 +1312,9 @@ pub async fn connectivity_run_cli(
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
+        if provider == "gemini" {
+            gemini_google_sign_in(&mut command);
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
