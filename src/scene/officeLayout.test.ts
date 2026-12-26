@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {planFloor,canWalk,campusProps,campusLandmarks,campusMapPosition} from "./officeLayout";
+import {glideStep,planFloor,canWalk,campusProps,campusLandmarks,campusMapPosition} from "./officeLayout";
 const deps=Array.from({length:7},(_,i)=>({id:String(i),name:"Department "+i}));
 it("keeps every department reachable through its own doorway as the roster grows",()=>{
  const floor=planFloor(deps,new Map([["0",19]]));
@@ -48,4 +48,9 @@ it("projects the route and landmarks consistently onto the campus map",()=>{
  expect(map(landmarks.review).y).toBeLessThan(map(landmarks.lake).y);
  expect(map(landmarks.lake).y).toBeLessThan(map(landmarks.arrival).y);
  expect(campusMapPosition(1000,1000,end)).toEqual({x:94,y:94});
+});
+it("a wheel glide covers exactly the distance scrolled and then stops",()=>{
+ let left=3,moved=0;
+ for(let i=0;i<600&&left;i++){const [move,rest]=glideStep(left,1/60);expect(Math.abs(move)).toBeLessThan(.4);moved+=move;left=rest;}
+ expect(left).toBe(0);expect(moved).toBeCloseTo(3);
 });

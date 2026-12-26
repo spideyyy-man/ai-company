@@ -181,7 +181,7 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
    <button type="button" onClick={resetCamera}>Reset camera</button>
    {mode==="walk"&&!lost&&hasWebGL()&&<button type="button" aria-pressed={mouseLocked} onClick={()=>void captureMouse()}>{mouseLocked?"Release mouse":"Capture mouse"}</button>}
  </div>
- <small>{mode==="walk"?"WASD to walk, Shift to move faster, drag to look, and Page Up or Page Down to tilt. Escape releases the mouse.":"Drag to rotate, scroll to zoom, and right-drag to pan. Choose Walk to return to your previous position."}</small>
+ <small>{mode==="walk"?"WASD or scroll to walk, Shift to move faster, drag to look, and Page Up or Page Down to tilt. Escape releases the mouse.":"Drag to rotate, scroll to zoom, and right-drag to pan. Choose Walk to return to your previous position."}</small>
  {dept?<>{renderDepartmentDesk&&<><button aria-expanded={panel} onClick={()=>show(!panel)}>{panel?"Close department desk":"Open department desk"}</button>{panel&&<section ref={workDesk} tabIndex={-1} className="department-desk" aria-label="Department desk">{renderDepartmentDesk(dept)}</section>}</>}<button onClick={()=>travel("")}>Back to overlook</button>{!seats.length&&<p>This room is empty.{quickHire&&!archived&&<> <button onClick={()=>hireInto(dept)}>Hire someone here</button></>}</p>}<StationRoster key={dept} seats={seats} board={board} onSelect={onSelect}/></>:<div className="pw-actions" role="group" aria-label="Department rooms">{departments.map(d=><button key={d.id} onClick={()=>travel(d.id)}>Enter {d.name} · {countLabel(roster.filter(e=>e.departmentId===d.id).length,"employee")}</button>)}</div>}
  </section>
 }

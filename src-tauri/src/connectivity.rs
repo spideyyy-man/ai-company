@@ -397,6 +397,14 @@ pub fn connectivity_set_model_enabled(
     }
     Ok(())
 }
+/// The environment variable each agent reads its API key from when it runs without a sign-in.
+fn key_variable(cli: &str) -> &'static str {
+    if cli == "codex" { "CODEX_API_KEY" } else { "ANTHROPIC_API_KEY" }
+}
+/// An empty agent profile for an API-key account, so the owner's own sign-in is never used.
+fn key_profile(database: &Path, account_id: &str) -> PathBuf {
+    database.parent().unwrap_or(Path::new(".")).join("cli-accounts").join("key").join(account_id)
+}
 fn ensure_account_idle(conn: &rusqlite::Connection, account_id: &str) -> R<()> {
     let active: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM connectivity_executions WHERE account_id=?1 AND status IN ('queued','running'))",
@@ -428,6 +436,8 @@ pub fn connectivity_remove_account(account_id: String, db: State<crate::Db>) -> 
     conn.execute("DELETE FROM provider_accounts WHERE id=?1", [&account_id])
         .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not remove account.")?;
     if let Some(path) = vault_locator {
+        // Only for a row that existed, so the id is one this app generated.
+        let _ = fs::remove_dir_all(key_profile(&db.1, &account_id));
         vault::remove(&path);
         let _ = conn.execute(
             "DELETE FROM credential_vault_refs WHERE locator=?1",
@@ -1109,21 +1119,33 @@ pub async fn connectivity_run_cli(
         return Err("Working directory must be a folder.".into());
     }
     let execution_id = uuid::Uuid::new_v4().to_string();
-    let (runtime, profile, employee_context, skills) = {
+    let (runtime, profile, employee_context, skills, api_key) = {
         let guard = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
         let conn = guard.unchecked_transaction().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Could not verify execution context.")?;
-        let (runtime, profile, status): (String, String, String) = conn
+        // An Anthropic or OpenAI API key drives the same agent as the sign-in does.
+        let (runtime, profile, status, by_key): (Option<String>, Option<String>, String, bool) = conn
             .query_row(
-                "SELECT c.runtime,c.profile_path,a.status FROM cli_environments c
-             JOIN provider_accounts a ON a.id=c.account_id
-             WHERE a.id=?1 AND a.world_id=?2 AND a.auth_kind='cli'",
+                "SELECT COALESCE(c.runtime,CASE a.provider_id WHEN 'anthropic' THEN 'claude_code' WHEN 'openai' THEN 'codex' END),
+                    c.profile_path,a.status,a.auth_kind='api_key'
+             FROM provider_accounts a LEFT JOIN cli_environments c ON c.account_id=a.id
+             WHERE a.id=?1 AND a.world_id=?2 AND a.auth_kind IN ('cli','api_key')",
                 params![account_id, world_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI account is not registered in this company.")?;
+        let runtime = runtime.ok_or("This connection cannot do work. Connect Claude or ChatGPT, by sign-in or API key.")?;
         if status != "connected" {
             return Err("Sign in to this isolated account before running work.".into());
         }
+        let api_key = if by_key { Some(load_api_credential(&conn, &account_id)?) } else { None };
+        let profile = match profile {
+            Some(path) => path,
+            None => {
+                let dir = key_profile(&db.1, &account_id);
+                fs::create_dir_all(&dir).map_err(|_| "Could not prepare the agent profile.")?;
+                dir.to_string_lossy().into_owned()
+            }
+        };
         let (context, skills) = if let Some(employee) = employee_id.as_ref() {
             let allowed: bool = conn
                 .query_row(
@@ -1177,7 +1199,7 @@ pub async fn connectivity_run_cli(
             if n != 1 { return Err("Assignment is no longer available.".into()); }
         }
         conn.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Could not reserve execution.")?;
-        (runtime, profile, context, skills)
+        (runtime, profile, context, skills, api_key)
     };
     let run_id = execution_id.clone();
     let record_account = account_id.clone();
@@ -1257,6 +1279,9 @@ pub async fn connectivity_run_cli(
         {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);
+        }
+        if let Some(key) = api_key.as_ref() {
+            command.env(key_variable(provider), key);
         }
         let mut child = command
             .spawn()

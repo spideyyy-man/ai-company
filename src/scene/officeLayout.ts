@@ -36,6 +36,8 @@ export function campusMapPosition(x:number,z:number,end:number){
   y:6+88*clamp((z-end)/(35-end)),
  };
 }
+/** One frame of a wheel glide: how far to move now and what is left, easing out. */
+export const glideStep=(left:number,dt:number):[number,number]=>{const move=Math.abs(left)<.02?left:left*(1-Math.exp(-dt*6));return [move,left-move]};
 export const groundHeight=(z:number)=>Math.max(0,Math.min(4.8,(z-12)*.24));
 export const floorName=(index:number)=>index===0?"Ground floor":"Floor "+index;
 export const floorElevation=(index:number)=>index===0?0:5.6+(index-1)*4.2;

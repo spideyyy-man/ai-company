@@ -19,13 +19,13 @@ test("uses the employee's own default AI first", async () => {
 
 test("shares the company's signed-in AI when the employee has none", async () => {
   grants = [{account_id: "key", runtime: null, status: "connected", is_default: true}];
-  accounts = [{id: "other", world_id: "x", auth_kind: "cli", status: "connected"}, {id: "cli", world_id: "w", auth_kind: "cli", status: "connected"}];
+  accounts = [{id: "other", world_id: "x", auth_kind: "cli", runtime: "codex", provider_id: "openai", status: "connected"}, {id: "cli", world_id: "w", auth_kind: "cli", runtime: "codex", provider_id: "openai", status: "connected"}];
   expect(await accountFor("w", "e")).toBe("cli");
   expect(calls.at(-1)).toEqual(["connectivity_grant_employee_account", {worldId: "w", employeeId: "e", accountId: "cli", makeDefault: false}]);
 });
 
 test("returns nothing when no AI is signed in", async () => {
-  grants = []; accounts = [{id: "cli", world_id: "w", auth_kind: "cli", status: "needs_auth"}];
+  grants = []; accounts = [{id: "cli", world_id: "w", auth_kind: "cli", runtime: "codex", provider_id: "openai", status: "needs_auth"}];
   expect(await accountFor("w", "e")).toBeNull();
 });
 
@@ -57,4 +57,13 @@ test("accepting work starts only the untouched work that was waiting on it", asy
   const started = autoRuns.list().map(r => r.workId);
   expect(started).toContain("next");
   for (const id of ["still-blocked", "unrelated", "redone"]) expect(started).not.toContain(id);
+});
+
+test("uses a sign-in before a key, and never a key that cannot do work", async () => {
+  const {pickAI} = await import("./autoWork");
+  const key = {runtime: null, provider_id: "openai", status: "connected", is_default: true};
+  const signIn = {runtime: "claude_code", provider_id: "anthropic", status: "connected"};
+  expect(pickAI([key, signIn])).toBe(signIn);
+  expect(pickAI([key])).toBe(key);
+  expect(pickAI([{...key, provider_id: "groq"}, {...signIn, status: "needs_auth"}])).toBeUndefined();
 });

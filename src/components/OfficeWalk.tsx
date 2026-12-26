@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { locate, arrivalZ, groundHeight, campusRoute, canWalk, campusLandmarks, campusMapPosition, type DepartmentPlan } from "../scene/officeLayout";
+import { glideStep, locate, arrivalZ, groundHeight, campusRoute, canWalk, campusLandmarks, campusMapPosition, type DepartmentPlan } from "../scene/officeLayout";
 import {canWalkGallery,floorElevation,galleryRoute,landing} from "../scene/officeLayout";
 
 export type ViewMode = "walk" | "inspect" | "overview";
@@ -21,6 +21,7 @@ export function OfficeWalk({rooms,end,destination,reset,mode,viewReset,mapMarker
   const pose=useRef({position:spawn(),yaw:0,pitch:-.12});
   const route=useRef<Vector3[]>([]);
   const heading=useRef(0);
+  const glide=useRef(0);
   const wasNavigated=useRef(false);
   const scheduled=useRef("");
   const orbit=useRef<OrbitControls|null>(null);
@@ -111,7 +112,15 @@ export function OfficeWalk({rooms,end,destination,reset,mode,viewReset,mapMarker
     const canvas=gl.domElement;
     canvas.tabIndex=0;
     let pointer:{id:number;x:number;y:number}|null=null;
-    const clear=()=>{keys.current.clear();pointer=null;};
+    const clear=()=>{keys.current.clear();pointer=null;glide.current=0;};
+    // Scrolling walks straight ahead; the page keeps its own scrolling until the view is clicked.
+    const wheel=(event:WheelEvent)=>{
+      if(document.activeElement!==canvas&&document.pointerLockElement!==canvas)return;
+      event.preventDefault();
+      route.current=[];wasNavigated.current=true;
+      glide.current=Math.max(-14,Math.min(14,glide.current-event.deltaY*(event.deltaMode?.5:.015)));
+    };
+    canvas.addEventListener("wheel",wheel,{passive:false});
     const unlock=()=>{ if(document.pointerLockElement!==canvas)clear(); };
     const down=(event:PointerEvent)=>{
       if(!event.isPrimary||event.button!==0||document.pointerLockElement===canvas)return;
@@ -155,6 +164,7 @@ export function OfficeWalk({rooms,end,destination,reset,mode,viewReset,mapMarker
       if(pointer&&canvas.hasPointerCapture(pointer.id))canvas.releasePointerCapture(pointer.id);
       clear();
       if(document.pointerLockElement===canvas)document.exitPointerLock();
+      canvas.removeEventListener("wheel",wheel);
       canvas.removeEventListener("pointerdown",down);
       canvas.removeEventListener("pointermove",move);
       canvas.removeEventListener("pointerup",up);
@@ -197,8 +207,10 @@ export function OfficeWalk({rooms,end,destination,reset,mode,viewReset,mapMarker
         const side=Number(pressed.has("d"))-Number(pressed.has("a"));
         const speed=pressed.has("shift")?4.9:3.2;
         const step=dt*speed/Math.max(1,Math.hypot(forward,side));
-        const x=point.x+(side*Math.cos(walk.yaw)-forward*Math.sin(walk.yaw))*step;
-        const z=point.z+(-forward*Math.cos(walk.yaw)-side*Math.sin(walk.yaw))*step;
+        const [ahead,rest]=glideStep(glide.current,window.matchMedia("(prefers-reduced-motion: reduce)").matches?1:dt);
+        glide.current=rest;
+        const x=point.x+(side*Math.cos(walk.yaw)-forward*Math.sin(walk.yaw))*step-Math.sin(walk.yaw)*ahead;
+        const z=point.z+(-forward*Math.cos(walk.yaw)-side*Math.sin(walk.yaw))*step-Math.cos(walk.yaw)*ahead;
         const allowed=level?canWalkGallery:canWalk;
         if(x!==point.x&&allowed(x,point.z,rooms,end))point.x=x;
         if(z!==point.z&&allowed(point.x,z,rooms,end))point.z=z;

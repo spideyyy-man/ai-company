@@ -60,6 +60,14 @@
 .quick-connect-cards strong{font-size:1.05rem}
 .quick-connect-cards small{opacity:.75}
 .quick-connect-on span{color:#7fc28f;margin-right:.35rem}
+.connectors{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}
+.connectors li{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;padding:.7rem .8rem;border:1px solid #ffffff1f;border-radius:10px}
+.connectors li>div{display:grid;gap:.15rem;flex:1 1 11rem;min-width:0}
+.connectors small,.quick-connect>small{opacity:.75}
+.connectors form{display:flex;flex-wrap:wrap;align-items:end;gap:.5rem;flex:1 1 100%}
+.connectors form label{flex:1 1 12rem}
+.connector-on{white-space:nowrap}
+.connector-on span{color:#7fc28f}
 .advanced-connections>summary{cursor:pointer;opacity:.85;margin:.5rem 0}
 .quick-review{display:grid;gap:.5rem;padding:.8rem 1rem;border:1px solid #7fc28f55;border-radius:10px;background:#18241f;margin:.6rem 0}
 .quick-review h5{margin:0;font-size:1rem}

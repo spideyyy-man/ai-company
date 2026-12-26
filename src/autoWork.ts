@@ -16,21 +16,28 @@ const commandKey = (worldId: string) => "ai-company.commands." + worldId;
 export const commandsAllowed = (worldId: string) => {try {return localStorage.getItem(commandKey(worldId)) === "yes"} catch {return false}};
 export const allowCommands = (worldId: string, allow: boolean) => {try {localStorage.setItem(commandKey(worldId), allow ? "yes" : "no")} catch {/* stays off */}};
 
-/** The account this employee works with: their default, else the company's signed-in AI (shared with them now). */
+type Usable = {runtime: string | null; provider_id: string; status: string; is_default?: boolean};
+/** Claude and ChatGPT can do work, by sign-in or by API key; other providers' keys only write briefs. */
+export const canWork = (a: Usable) => a.status === "connected" && (!!a.runtime || a.provider_id === "anthropic" || a.provider_id === "openai");
+/** A sign-in (already paid for) is used before a pay-per-use key. */
+export const pickAI = <T extends Usable>(list: T[]): T | undefined => {
+  const usable = list.filter(canWork);
+  return usable.find(a => a.runtime && a.is_default) ?? usable.find(a => a.runtime) ?? usable.find(a => a.is_default) ?? usable[0];
+};
+
+/** The account this employee works with: their default, else the company's connected AI (shared with them now). */
 export async function accountFor(worldId: string, employeeId: string, accounts?: ConnectedAccount[]) {
   const grants: AccountGrant[] = await connectivity("connectivity_employee_accounts", {worldId, employeeId});
-  const usable = grants.filter(g => g.runtime && g.status === "connected");
-  const chosen = usable.find(g => g.is_default) ?? usable[0];
+  const chosen = pickAI(grants);
   if (chosen) return chosen.account_id;
-  const company = (accounts ?? await connectivity("connectivity_accounts", {worldId}))
-    .find(a => a.world_id === worldId && a.auth_kind === "cli" && a.status === "connected");
+  const company = companyAI(accounts ?? await connectivity("connectivity_accounts", {worldId}), worldId);
   if (!company) return null;
   await connectivity("connectivity_grant_employee_account", {worldId, employeeId, accountId: company.id, makeDefault: !grants.some(g => g.is_default)});
   return company.id;
 }
 
 export function companyAI(accounts: ConnectedAccount[], worldId: string) {
-  return accounts.find(a => a.world_id === worldId && a.auth_kind === "cli" && a.status === "connected");
+  return pickAI(accounts.filter(a => a.world_id === worldId));
 }
 
 /** The line that says why: Codex logs a banner first, Claude prints its error as output. */
