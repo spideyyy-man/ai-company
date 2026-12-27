@@ -33,7 +33,7 @@ Work happens on the `owner-mode` branch; `main` is older. The root **AI Company.
 **Not verified:**
 - No real sign-in has been run from the app for Claude, ChatGPT or Google, and no real AI has done an assignment; the suites use a stand-in.
 - Google sign-in needs Google's Gemini CLI (`npm install -g @google/gemini-cli`, tested against 0.74.1). The app finds it, starts it with the Google sign-in selected and looks for the saved sign-in in the profile's `.gemini/oauth_creds.json`; a newer Gemini CLI may change any of that. Gemini employees edit files but never run commands.
-- `e2e/campus-visual.mjs` is out of date (it expects the app to open on the company list) and fails. `e2e/page-review.mjs` and `e2e/realism-shots.mjs` only take screenshots.
+- `e2e/realism-shots.mjs` only takes screenshots for judging the 3D views by eye. Old evidence screenshots, the multi-session hand-off log and two obsolete screenshot scripts were removed on 27 December 2026; they remain in git history.
 
 **Known limits:**
 - Database version 17 added Gemini. An older AI Company.exe refuses a database this version has opened.

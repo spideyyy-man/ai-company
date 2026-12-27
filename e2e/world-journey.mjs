@@ -108,7 +108,6 @@ export async function walkHeadquarters(page, output) {
   console.log("PASS: walk, collision, lobby search, reverse walk", trace.length, "samples", JSON.stringify(crossings));
 }
 
-// Run via node e2e/campus-visual.mjs --engineering against the populated offline fixture.
 export async function visitEngineering(page, output) {
   const viewport = page.locator(".pal-viewport");
   const canvas = viewport.locator("canvas");
