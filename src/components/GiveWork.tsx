@@ -6,13 +6,18 @@ import type {Employee} from "./Workforce";
 import type {Work} from "./WorkDesk";
 import {Conversation} from "./DirectorBrief";
 import {departmentHead,mentionedDepartment,pickAssignee,quickContract} from "./assignWork";
+import {profileFor,suggestName} from "./QuickHire";
 
 export type Run=(task:()=>Promise<unknown>,message:string,done?:()=>void)=>Promise<void>;
-type Props={worldId:string;employees:Employee[];departments:{id:string;name:string}[];projects:{id:string;name:string}[];board:Work[];busy:boolean;run:Run;to?:string;onProject?:()=>void;heads?:[string,string][];autoStart?:boolean};
+type Props={worldId:string;employees:Employee[];departments:{id:string;name:string}[];projects:{id:string;name:string}[];board:Work[];busy:boolean;run:Run;to?:string;onProject?:()=>void;heads?:[string,string][];autoStart?:boolean;compact?:boolean};
+// Half-written work survives closing the panel or looking at another view.
+const drafts=new Map<string,string>();
 
 // One instruction, one recipient: the director routes company-wide, a head routes inside the team, or name the person.
-export function GiveWork({worldId,employees,departments,projects,board,busy,run,to="director",onProject,heads=[],autoStart=true}:Props){
-  const [recipient,choose]=useState(to),[text,write]=useState(""),[doneWhen,setDone]=useState(""),[project,setProject]=useState(projects[0]?.id??""),[newProject,nameProject]=useState("");
+export function GiveWork({worldId,employees,departments,projects,board,busy,run,to="director",onProject,heads=[],autoStart=true,compact}:Props){
+  const draft=worldId+"/"+to+(compact?"/"+projects[0]?.id:"");
+  const [recipient,choose]=useState(to),[text,type]=useState(()=>drafts.get(draft)??""),[doneWhen,setDone]=useState(""),[project,setProject]=useState(projects[0]?.id??""),[newProject,nameProject]=useState("");
+  const write=(value:string)=>{drafts.set(draft,value);type(value)};
   const [problem,report]=useState("");
   const request=useRef(crypto.randomUUID()),created=useRef<string|undefined>(undefined);
   const [plan,setPlan]=useState<{project:string;goal:string;tasks:(TeamTask&{key:string})[]}>(),[planning,setPlanning]=useState("");
@@ -31,20 +36,30 @@ export function GiveWork({worldId,employees,departments,projects,board,busy,run,
     if(!who)return {error:dept?"No one in "+deptName(dept)+" is working with a free slot. Review finished work to free one, or hire someone.":"No employee has a free slot. Review finished work to free one, or hire someone."};
     return {who,by:kind==="dept"?(head?head.name+" (head of "+deptName(id!)+")":"The "+deptName(id!)+" team"):"The director"};
   }
+  /** A company with nobody at work gets its first engineer, or starts the one on probation. */
+  async function firstEmployee(){
+    const waiting=people.find(p=>p.status==="probation");
+    const dept=departments[0]??await invoke<{id:string;name:string}>("palace_create_department",{worldId,id:crypto.randomUUID(),name:"Engineering"});
+    const role="Software engineer",who=waiting??await invoke<Employee>("palace_save_employee",{worldId,id:crypto.randomUUID(),revision:0,
+      profile:{name:suggestName(employees.map(e=>e.name)),role,departmentId:dept.id,capacity:8,...profileFor(role,dept.name)}});
+    return invoke<Employee>("palace_transition_employee",{worldId,id:who.id,revision:who.revision,status:"active",reason:"Started working with the first job."});
+  }
   function give(){
     report("");
     if(!text.trim()){report("Write what needs doing.");return}
     if(!projectId&&!newProject.trim()){report("Name the project this work belongs to.");return}
-    const choice=owner();
-    if("error" in choice){report(choice.error!);return}
-    const {who,by}=choice as {who:Employee;by?:string};
+    const nobody=kind==="director"&&!people.some(p=>p.status==="active"||p.status==="suspended");
+    const choice=nobody?undefined:owner();
+    if(choice&&"error" in choice){report(choice.error!);return}
+    let {who,by}=(choice??{}) as {who:Employee;by?:string};
     const contract=quickContract(text,doneWhen);let started:{id:string;title:string;project:string}|undefined;
     void run(async()=>{
+      if(nobody)who=await firstEmployee();
       // A failed handoff after creating the project retries with the same project.
       const target=projectId??created.current??(created.current=await invoke<string>("company_create_project",{worldId,name:newProject.trim()}));
       await invoke("palace_delegate",{worldId,id:request.current,contract:{project:target,owner:who.id,contributor:null,...contract}});
       started={id:request.current,title:contract.title,project:target};
-    },(by&&who.id===head?.id?by+" took it on.":(by?by+" gave it to ":"Given to ")+who.name+" in "+deptName(who.departmentId)+".")+" "+who.name+" is starting now.",()=>{
+    },nobody?"Your first employee is starting now.":(by&&who.id===head?.id?by+" took it on.":(by?by+" gave it to ":"Given to ")+who.name+" in "+deptName(who.departmentId)+".")+" "+who.name+" is starting now.",()=>{
       if(started&&autoStart)void autoRuns.start(worldId,started,who);
       request.current=crypto.randomUUID();write("");setDone("");if(!projectId)onProject?.()});
   }
@@ -82,8 +97,9 @@ export function GiveWork({worldId,employees,departments,projects,board,busy,run,
     void run(()=>invoke("palace_transition_employee",{worldId,id:e.id,revision:e.revision,status:"active",reason:"Started working from Give work."}),e.name+" is now working.");
   }
 
-  return <section className="give-work" aria-label="Give work">
-    <h4>Give work</h4>
+  const what=<label>What needs doing<textarea rows={3} maxLength={3000} value={text} onChange={e=>write(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&e.ctrlKey&&!busy){e.preventDefault();give()}}} placeholder="Redesign the pricing page so plans are easier to compare."/></label>;
+  return <section className="give-work" data-compact={compact||undefined} aria-label="Give work">
+    {compact?what:<h4>Give work</h4>}
     <label>To<select value={recipient} onChange={e=>{choose(e.target.value);report("")}}>
       <option value="director">The director · picks the best person</option>
       <optgroup label="Department heads">{departments.map(d=>{const h=departmentHead(people,d.id,heads);
@@ -91,11 +107,12 @@ export function GiveWork({worldId,employees,departments,projects,board,busy,run,
       <optgroup label="Employees">{people.map(e=><option key={e.id} value={"emp:"+e.id}>{e.name} · {e.role}{e.status==="active"?"":" · "+e.status}</option>)}</optgroup>
     </select></label>
     {person&&person.status!=="active"&&<p role="status">{person.name} is {person.status}. <button type="button" disabled={busy} onClick={()=>startWorking(person)}>Start {person.name} working</button></p>}
-    <label>What needs doing<textarea rows={3} maxLength={3000} value={text} onChange={e=>write(e.target.value)} placeholder="Redesign the pricing page so plans are easier to compare."/></label>
-    {projects.length?<label>Project<select value={projectId} onChange={e=>setProject(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+    {!compact&&what}
+    {compact?null:projects.length?<label>Project<select value={projectId} onChange={e=>setProject(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       :<label>New project name<input maxLength={120} value={newProject} onChange={e=>nameProject(e.target.value)} placeholder="Website"/></label>}
+    {compact&&<button type="button" className="primary-btn" disabled={busy} onClick={give} title="Ctrl Enter">Give work</button>}
     <details><summary>Done when (optional)</summary><label>Finished when (one check per line)<textarea rows={2} maxLength={1500} value={doneWhen} onChange={e=>setDone(e.target.value)}/></label></details>
-    <button type="button" className="primary-btn" disabled={busy} onClick={give}>Give work to {kind==="emp"?speaker:kind==="dept"?(head?.name??deptName(id!)):"the director"}</button>
+    {!compact&&<button type="button" className="primary-btn" disabled={busy} onClick={give}>Give work to {kind==="emp"?speaker:kind==="dept"?(head?.name??deptName(id!)):"the director"}</button>}
     {autoStart&&kind!=="emp"&&team.length>1&&!plan&&<button type="button" disabled={busy||!!planning} onClick={()=>void planTeam()}>Plan it as a team ({lead.name} proposes, you approve)</button>}
     {planning&&<p role="status">{planning}</p>}
     {problem&&<p role="alert">{problem}</p>}

@@ -3,7 +3,7 @@ import {ArrowLeft, FolderKanban, History, Settings2, Pencil, Archive} from "luci
 import {ipc as invoke} from "../connectIpc";
 import {errorMessage} from "../api";
 import Workforce from "./Workforce";
-import {Button,Field,useCompanyGuard} from "./CompanyControls";
+import {Button,Field,useCompanyGuard,useNavigate} from "./CompanyControls";
 import {ProfileEditor} from "./ProfileEditor";
 import {OperatingInstructions} from "./OperatingInstructions";
 import {DatabaseRecovery} from "./DatabaseRecovery";
@@ -27,6 +27,7 @@ interface Records {assigned:ProjectLink[]; available:ProjectLink[]; history:Worl
 export function WorldDetails({world,onChange}:{
   world:World;onChange:(updated:World)=>void;
 }) {
+  const navigate=useNavigate();
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [draft,setDraft]=useState<Draft|null>(null);
   const [latest,setLatest]=useState<World|null>(null);
@@ -55,7 +56,6 @@ export function WorldDetails({world,onChange}:{
   useEffect(()=>{
     let current=true;
     const id=world.id;
-    setData(null);
     setLoadError("");
     setProject("");
     Promise.all([
@@ -230,8 +230,8 @@ export function WorldDetails({world,onChange}:{
                 {!world.archived&&<Button variant="ghost" disabled={busy||!!draft} onClick={()=>{setFolderEdit(p.id);setFolderDraft(p.folder||"")}}> {p.folder?"Change folder":"Connect folder"}</Button>}
                 {!world.archived&&p.folder&&<Button variant="ghost" aria-expanded={browsing===p.id} onClick={()=>setBrowsing(browsing===p.id?null:p.id)}>{browsing===p.id?"Hide files":"Browse files"}</Button>}
                 {!world.archived&&<Button variant="ghost" disabled={busy||!!draft} pending={pending==="assign:"+p.id}
-                  aria-label={"Unassign "+p.name} onClick={()=>assignment(p.id,false)}>Unassign</Button>}
-                {folderEdit===p.id&&<form onSubmit={event=>{event.preventDefault();void run("folder:"+p.id,async()=>{await invoke("palace_set_project_folder",{worldId:world.id,project:p.id,folder:folderDraft});setFolderEdit(null);setStatus("Project folder saved. All companies linked to this project see the same folder.");setReload(n=>n+1)})}}>
+                  aria-label={"Unassign "+p.name} onClick={()=>navigate(()=>assignment(p.id,false))}>Unassign</Button>}
+                {folderEdit===p.id&&<form onSubmit={event=>{event.preventDefault();navigate(()=>void run("folder:"+p.id,async()=>{await invoke("palace_set_project_folder",{worldId:world.id,project:p.id,folder:folderDraft});setFolderEdit(null);setStatus("Project folder saved. All companies linked to this project see the same folder.");setReload(n=>n+1)}))}}>
                   <label>Local project folder<input value={folderDraft} onChange={e=>setFolderDraft(e.target.value)} placeholder="D:\\Projects\\My project" disabled={busy}/></label>
                   <small>Enter an absolute existing folder path. Leave empty to disconnect it. This folder is shared by all companies linked to this project.</small>
                   <Button type="submit" disabled={busy} pending={pending==="folder:"+p.id}>Save folder</Button><Button type="button" disabled={busy} onClick={()=>setFolderEdit(null)}>Cancel</Button>
@@ -269,7 +269,7 @@ export function WorldDetails({world,onChange}:{
             confirmArchive?<div className="settings-callout">
               <p>Archive {world.name}? It will leave the active directory. Its projects and history will stay available when you restore it.</p>
               <div className="company-actions">
-                <Button variant="danger" disabled={busy||hasProject} pending={pending==="archive"} onClick={archive}>Confirm archive</Button>
+                <Button variant="danger" disabled={busy||hasProject} pending={pending==="archive"} onClick={()=>navigate(archive)}>Confirm archive</Button>
                 <Button disabled={busy} onClick={()=>setConfirmArchive(false)}>Cancel</Button>
               </div>
             </div>:<>

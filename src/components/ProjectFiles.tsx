@@ -5,7 +5,7 @@ import {errorMessage} from "../api";
 import "./ProjectFiles.css";
 
 export interface ProjectEntry {name:string;kind:"folder"|"file"}
-export interface ProjectFileContent {name:string;text:string;truncated:boolean;size:number}
+export interface ProjectFileContent {name:string;text:string;truncated:boolean;size:number;editable:boolean}
 
 /** Read-only view of a project's folder and its text files. Both are confined to that folder by the backend. */
 export function ProjectFiles({worldId,projectId,projectName}:{worldId:string;projectId:string;projectName:string}) {
@@ -56,7 +56,7 @@ export function ProjectFiles({worldId,projectId,projectName}:{worldId:string;pro
       </div>
       {file.error?<p role="alert">{file.error}</p>
         :file.content===null?<p role="status">Loading file…</p>
-        :<>{file.content.truncated&&<p className="project-file-note">Showing the first 256 KB of this file.</p>}
+        :<>{file.content.truncated&&<p className="project-file-note">Showing the first 1 MB of this file.</p>}
           <pre tabIndex={0}>{file.content.text}</pre></>}
     </div>}
   </section>;

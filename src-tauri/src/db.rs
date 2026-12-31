@@ -19,7 +19,7 @@ fn init(mut c: Connection) -> Result<Connection> {
             tx.execute_batch(sql)?
         }
         tx.execute_batch("PRAGMA application_id=1095320399;PRAGMA user_version=1;")?
-    } else if !(1..=17).contains(&ver)
+    } else if !(1..=18).contains(&ver)
         || tx.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? != 1095320399
     {
         return Err(rusqlite::Error::InvalidQuery);
@@ -96,6 +96,19 @@ fn init(mut c: Connection) -> Result<Connection> {
             PRAGMA writable_schema=RESET;
             PRAGMA user_version=17;")?;
     }
+    if ver < 18 {
+        // What a run changed (saved states of the folder), the conversation it can go on with, and what it used.
+        tx.execute_batch("ALTER TABLE connectivity_executions ADD COLUMN session_id TEXT;
+            ALTER TABLE connectivity_executions ADD COLUMN before_state TEXT;
+            ALTER TABLE connectivity_executions ADD COLUMN after_state TEXT;
+            ALTER TABLE connectivity_executions ADD COLUMN undone INTEGER NOT NULL DEFAULT 0 CHECK(undone IN (0,1));
+            ALTER TABLE connectivity_executions ADD COLUMN checkpoint_note TEXT;
+            ALTER TABLE connectivity_executions ADD COLUMN cost_usd REAL;
+            ALTER TABLE connectivity_executions ADD COLUMN input_tokens INTEGER;
+            ALTER TABLE connectivity_executions ADD COLUMN output_tokens INTEGER;
+            CREATE INDEX connectivity_executions_session ON connectivity_executions(session_id) WHERE session_id IS NOT NULL;
+            PRAGMA user_version=18;")?;
+    }
     tx.commit()?;
     Ok(c)
 }
@@ -115,7 +128,7 @@ pub fn empty_features_to_v9(c: &Connection) {
         let count: i64 = c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap();
         assert_eq!(count, 0, "historical fixture must not discard data");
     }
-    c.execute_batch("DROP TABLE department_heads; DROP TABLE department_device_skills; DROP TRIGGER palace_snapshot_delivery_criteria; DROP TABLE palace_review_evidence; ALTER TABLE palace_deliveries DROP COLUMN work_revision; ALTER TABLE palace_deliveries DROP COLUMN criteria_snapshot; ALTER TABLE connectivity_executions DROP COLUMN output_truncated; ALTER TABLE connectivity_executions DROP COLUMN error_truncated; DROP TABLE execution_assignment_context; DROP TABLE operating_instructions; DROP TABLE project_folders; PRAGMA user_version=9;").unwrap();
+    c.execute_batch("DROP INDEX connectivity_executions_session; ALTER TABLE connectivity_executions DROP COLUMN session_id; ALTER TABLE connectivity_executions DROP COLUMN before_state; ALTER TABLE connectivity_executions DROP COLUMN after_state; ALTER TABLE connectivity_executions DROP COLUMN undone; ALTER TABLE connectivity_executions DROP COLUMN checkpoint_note; ALTER TABLE connectivity_executions DROP COLUMN cost_usd; ALTER TABLE connectivity_executions DROP COLUMN input_tokens; ALTER TABLE connectivity_executions DROP COLUMN output_tokens; DROP TABLE department_heads; DROP TABLE department_device_skills; DROP TRIGGER palace_snapshot_delivery_criteria; DROP TABLE palace_review_evidence; ALTER TABLE palace_deliveries DROP COLUMN work_revision; ALTER TABLE palace_deliveries DROP COLUMN criteria_snapshot; ALTER TABLE connectivity_executions DROP COLUMN output_truncated; ALTER TABLE connectivity_executions DROP COLUMN error_truncated; DROP TABLE execution_assignment_context; DROP TABLE operating_instructions; DROP TABLE project_folders; PRAGMA user_version=9;").unwrap();
 }
 
 #[cfg(test)]
@@ -136,7 +149,7 @@ mod tests {
     #[test]
     fn version_twelve_runs_keep_unknown_capture_status_on_upgrade() {
         let c = memory();
-        c.execute_batch("INSERT INTO connectivity_executions(id,world_id,account_id,runtime,working_directory,permission_mode,status,output) VALUES('old','w','a','codex','.','read_only','succeeded','ordinary [stdout truncated at 512 KiB]'); DROP TABLE department_heads; DROP TABLE department_device_skills; DROP TRIGGER palace_snapshot_delivery_criteria; DROP TABLE palace_review_evidence; ALTER TABLE palace_deliveries DROP COLUMN work_revision; ALTER TABLE palace_deliveries DROP COLUMN criteria_snapshot; ALTER TABLE connectivity_executions DROP COLUMN output_truncated; ALTER TABLE connectivity_executions DROP COLUMN error_truncated; PRAGMA user_version=12;").unwrap();
+        c.execute_batch("INSERT INTO connectivity_executions(id,world_id,account_id,runtime,working_directory,permission_mode,status,output) VALUES('old','w','a','codex','.','read_only','succeeded','ordinary [stdout truncated at 512 KiB]'); DROP INDEX connectivity_executions_session; ALTER TABLE connectivity_executions DROP COLUMN session_id; ALTER TABLE connectivity_executions DROP COLUMN before_state; ALTER TABLE connectivity_executions DROP COLUMN after_state; ALTER TABLE connectivity_executions DROP COLUMN undone; ALTER TABLE connectivity_executions DROP COLUMN checkpoint_note; ALTER TABLE connectivity_executions DROP COLUMN cost_usd; ALTER TABLE connectivity_executions DROP COLUMN input_tokens; ALTER TABLE connectivity_executions DROP COLUMN output_tokens; DROP TABLE department_heads; DROP TABLE department_device_skills; DROP TRIGGER palace_snapshot_delivery_criteria; DROP TABLE palace_review_evidence; ALTER TABLE palace_deliveries DROP COLUMN work_revision; ALTER TABLE palace_deliveries DROP COLUMN criteria_snapshot; ALTER TABLE connectivity_executions DROP COLUMN output_truncated; ALTER TABLE connectivity_executions DROP COLUMN error_truncated; PRAGMA user_version=12;").unwrap();
         let c = init(c).unwrap();
         let (output, out_flag, err_flag): (String, Option<bool>, Option<bool>) = c.query_row("SELECT output, output_truncated, error_truncated FROM connectivity_executions WHERE id='old'", [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
         assert_eq!(output, "ordinary [stdout truncated at 512 KiB]");
@@ -147,7 +160,7 @@ mod tests {
     fn v8_project_links_and_areas_survive_upgrade_and_reopen() {
         let c = memory();
         assert!(c.execute_batch(include_str!("company_project_v9_down.sql")).is_err());
-        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_,i64>(0)).unwrap(), 17);
+        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_,i64>(0)).unwrap(), 18);
         empty_features_to_v9(&c);
         c.execute_batch("INSERT INTO palace_worlds(id,name,description) VALUES('w','First',''),('z','Second','');
             INSERT INTO projects(id,name) VALUES('p','Project');

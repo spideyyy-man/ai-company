@@ -7,7 +7,7 @@ export const ownerPrompt = "Do this assignment now, as the owner asked. Work in 
   "Finish with a short note to the owner in plain language: what you did, which files to look at, and anything you could not do.";
 
 export type AutoRun = {worldId: string; workId: string; title: string; project: string; employee: string; employeeId: string; state: "queued" | "working" | "ready" | "failed"; error?: string;
-  note?: string; since?: number; step?: string; executionId?: string; stopping?: boolean;
+  note?: string; since?: number; step?: string; log?: string[]; executionId?: string; stopping?: boolean;
   /** A run that succeeded but has not reached review yet; trying again only hands it in. */
   finished?: string};
 
@@ -76,7 +76,7 @@ function createAutoRuns() {
         if (!current) {update(workId, {}); continue}
         if (runs.get(workId)?.stopping) {await cancel(worldId, current.id); continue}
         const {output} = await connectivity("connectivity_execution_output", {worldId, executionId: current.id});
-        if (live()) update(workId, {executionId: current.id, step: output.trim().split("\n").pop()});
+        if (live()) update(workId, {executionId: current.id, step: output.trim().split("\n").pop(), log: output.trim().split("\n").slice(-6)});
       } catch {/* progress is best effort; the run itself reports failures */}
     }
   }
@@ -102,8 +102,9 @@ function createAutoRuns() {
           workRevision: board.find(w => w.id === workId)?.revision, allowCommands: commandsAllowed(worldId),
           workingDirectory, prompt: note.trim() ? ownerPrompt + "\nThe owner sent your last version back with this note. Fix it:\n" + note.trim() : ownerPrompt, permissionMode: "workspace_write"});
         live = false;
+        update(workId, {executionId: result.id});
         if (result.status === "cancelled") throw Error(halted);
-        if (result.status === "timed_out") throw Error(employee.name + " was stopped after 30 minutes. Anything saved so far is in the project folder.");
+        if (result.status === "timed_out") throw Error(employee.name + " was stopped after 2 hours. Anything saved so far is in the project folder.");
         if (result.status !== "succeeded") {
           if (!await connectivity("connectivity_cli_status", {accountId}).catch(() => true)) throw Error("Connect an AI again: the sign-in has expired.");
           throw Error(employee.name + " stopped before finishing: " + (failReason(result.error, result.output) ?? "no reason was given."));
@@ -115,7 +116,7 @@ function createAutoRuns() {
     } catch (e) {
       const error = errorMessage(e);
       // Keep a finished run only while handing it in can still work.
-      publish({...base, state: "failed", error, finished: done && !/changed|already been submitted/i.test(error) ? done : undefined});
+      publish({...base, state: "failed", error, executionId: runs.get(workId)?.executionId, finished: done && !/changed|already been submitted/i.test(error) ? done : undefined});
     } finally {
       live = false;
     }
@@ -132,6 +133,11 @@ function createAutoRuns() {
       update(workId, {stopping: true});
       // If this fails the watcher asks again on its next pass.
       if (run.executionId) await cancel(run.worldId, run.executionId).catch(() => {});
+    },
+    /** Starts the work that was only waiting for an AI to be connected. */
+    connected(worldId: string) {
+      for (const run of snapshot) if (run.worldId === worldId && run.state === "failed" && /Connect an AI/.test(run.error ?? ""))
+        void this.start(worldId, {id: run.workId, title: run.title, project: run.project}, {id: run.employeeId, name: run.employee}, run.note);
     },
     /** Starts in the background; the returned promise settles when the employee is done. */
     start(worldId: string, work: {id: string; title: string; project: string}, employee: {id: string; name: string}, ownerNote = "") {

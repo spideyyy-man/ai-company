@@ -335,7 +335,9 @@ pub fn connectivity_cli_login(account_id: String, db: State<crate::Db>) -> R<()>
     let cli = crate::terminal_accounts::install(provider)?.ok_or(format!(
         "{runtime} CLI is not installed in a supported location."
     ))?;
-    let profile_path = PathBuf::from(profile);
+    // Signing in here would replace the sign-in the owner uses everywhere else on this computer.
+    if profile.starts_with(DEVICE) { return Err("This company uses the sign-in this computer already has. Renew it in Claude or Codex itself, or remove it under Advanced to sign in with another account here.".into()); }
+    let profile_path = PathBuf::from(&profile);
     fs::create_dir_all(&profile_path).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI profile unavailable.")?;
     let mut command = if runtime == "gemini" {
         // Its sign-in screen needs a real keyboard console, which only "start" gives a window app's child.
@@ -350,9 +352,9 @@ pub fn connectivity_cli_login(account_id: String, db: State<crate::Db>) -> R<()>
     } else {
         cli.command()
     };
+    use_profile(&mut command, env_name, &profile);
     command
         .args(args)
-        .env(env_name, &profile_path)
         .current_dir(&profile_path)
         .stdin(std::process::Stdio::null());
     if runtime == "gemini" {
@@ -429,6 +431,26 @@ fn key_variable(cli: &str) -> &'static str {
 fn key_profile(database: &Path, account_id: &str) -> PathBuf {
     database.parent().unwrap_or(Path::new(".")).join("cli-accounts").join("key").join(account_id)
 }
+/// A profile folder this app created: `<app data>/cli-accounts/<agent>/<id>`.
+fn own_profile(made: &Path, profile: &str) -> bool {
+    Path::new(profile).strip_prefix(made).is_ok_and(|rest| rest.components().count() == 2 && rest.components().all(|c| matches!(c, std::path::Component::Normal(_))))
+}
+
+/// Marks an account that is the sign-in this Windows user already has, not a separate profile folder.
+const DEVICE: &str = "device:";
+
+/// Points an agent at the account's own profile, or leaves it on this computer's sign-in.
+fn use_profile(command: &mut std::process::Command, variable: &str, profile: &str) {
+    if !profile.starts_with(DEVICE) { command.env(variable, profile); }
+}
+
+/// Where the agent keeps its conversations for this account.
+fn profile_folder(runtime: &str, profile: &str) -> Option<PathBuf> {
+    if !profile.starts_with(DEVICE) { return Some(profile.into()); }
+    let (variable, folder) = if runtime == "codex" { ("CODEX_HOME", ".codex") } else { ("CLAUDE_CONFIG_DIR", ".claude") };
+    std::env::var_os(variable).map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(folder)))
+}
+
 fn ensure_account_idle(conn: &rusqlite::Connection, account_id: &str) -> R<()> {
     let active: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM connectivity_executions WHERE account_id=?1 AND status IN ('queued','running'))",
@@ -468,7 +490,9 @@ pub fn connectivity_remove_account(account_id: String, db: State<crate::Db>) -> 
             [&path],
         );
     }
-    if let Some(path) = profile {
+    // Only folders this app made. The sign-in of this computer belongs to its user.
+    let made = db.1.parent().unwrap_or(Path::new(".")).join("cli-accounts");
+    if let Some(path) = profile.filter(|p| own_profile(&made, p)) {
         let _ = fs::remove_dir_all(path);
     }
     Ok(())
@@ -527,47 +551,21 @@ pub async fn connectivity_validate_api_account(
         .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not commit provider validation.")?;
     Ok(models)
 }
-#[tauri::command]
-pub async fn connectivity_cli_status(account_id: String, db: State<'_, crate::Db>) -> R<bool> {
-    let (runtime, profile) = {
-        let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
-        conn.query_row(
-            "SELECT runtime,profile_path FROM cli_environments WHERE account_id=?1",
-            [&account_id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-        )
-        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI account not found.")?
-    };
-    let profile_path = PathBuf::from(profile);
-    if runtime == "gemini" {
-        // shortcut: Gemini has no status command, so the saved Google sign-in file stands for it; an expired sign-in shows up when work runs.
-        let authenticated = fs::metadata(profile_path.join(".gemini").join("oauth_creds.json")).is_ok_and(|m| m.len() > 0);
-        let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
-        conn.execute("UPDATE provider_accounts SET status=?1,updated_at=unixepoch() WHERE id=?2", params![if authenticated { "connected" } else { "needs_auth" }, account_id])
-            .map_err(|_| "Could not update CLI account status.")?;
-        return Ok(authenticated);
-    }
+/// Asks the agent itself whether this profile is signed in.
+async fn signed_in(runtime: String, profile: String) -> R<bool> {
     let (provider, args, env_name) = match runtime.as_str() {
-        "claude_code" => (
-            "claude",
-            vec!["auth".to_string(), "status".to_string()],
-            "CLAUDE_CONFIG_DIR",
-        ),
-        "codex" => (
-            "codex",
-            vec!["login".to_string(), "status".to_string()],
-            "CODEX_HOME",
-        ),
+        "claude_code" => ("claude", ["auth", "status"], "CLAUDE_CONFIG_DIR"),
+        "codex" => ("codex", ["login", "status"], "CODEX_HOME"),
         _ => return Err("Unsupported CLI runtime.".into()),
     };
-    let authenticated = tauri::async_runtime::spawn_blocking(move || -> R<bool> {
+    tauri::async_runtime::spawn_blocking(move || -> R<bool> {
         let cli =
             crate::terminal_accounts::install(provider)?.ok_or("CLI executable not found.")?;
         let mut command = cli.command();
+        use_profile(&mut command, env_name, &profile);
         command
             .args(args)
-            .env(env_name, &profile_path)
-            .current_dir(&profile_path)
+            .current_dir(if profile.starts_with(DEVICE) { std::env::temp_dir() } else { PathBuf::from(&profile) })
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
@@ -584,7 +582,8 @@ pub async fn connectivity_cli_status(account_id: String, db: State<'_, crate::Db
             if let Some(status) = child.try_wait().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI status unavailable.")? {
                 return Ok(status.success());
             }
-            if start.elapsed() > std::time::Duration::from_secs(8) {
+            // A cold start on a busy computer takes several seconds.
+            if start.elapsed() > std::time::Duration::from_secs(20) {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("CLI status check timed out.".into());
@@ -593,7 +592,64 @@ pub async fn connectivity_cli_status(account_id: String, db: State<'_, crate::Db
         }
     })
     .await
-    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI status check interrupted.")??;
+    .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI status check interrupted.")?
+}
+
+/// Connects the Claude or ChatGPT sign-in this computer already has. Nothing is copied: the agent
+/// keeps using its own files, and removing the account here leaves that sign-in alone.
+#[tauri::command]
+pub async fn connectivity_use_device_account(world_id: String, runtime: String, db: State<'_, crate::Db>) -> R<String> {
+    let (provider, isolation, label) = match runtime.as_str() {
+        "claude_code" => ("anthropic", "claude_config_dir", "Claude on this computer"),
+        "codex" => ("openai", "codex_home", "ChatGPT on this computer"),
+        _ => return Err("Choose Claude or ChatGPT.".into()),
+    };
+    if !signed_in(runtime.clone(), DEVICE.into()).await? {
+        return Err("This computer is not signed in yet. Sign in first.".into());
+    }
+    let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
+    add_device_account(&conn, &world_id, &runtime, provider, isolation, label)
+}
+
+fn add_device_account(conn: &rusqlite::Connection, world_id: &str, runtime: &str, provider: &str, isolation: &str, label: &str) -> R<String> {
+    let failed = |e: rusqlite::Error| { crate::errlog::record(&e, file!(), line!()); "Could not save this account.".to_string() };
+    let tx = conn.unchecked_transaction().map_err(failed)?;
+    let profile = format!("{DEVICE}{world_id}:{runtime}");
+    let known: Option<String> = tx.query_row("SELECT account_id FROM cli_environments WHERE profile_path=?1", [&profile], |r| r.get(0)).optional().map_err(failed)?;
+    let id = known.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    if known.is_some() {
+        tx.execute("UPDATE provider_accounts SET status='connected',updated_at=unixepoch() WHERE id=?1", [&id]).map_err(failed)?;
+    } else {
+        let active: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM palace_worlds WHERE id=?1 AND archived=0)", [world_id], |r| r.get(0)).map_err(failed)?;
+        if !active { return Err("Connect accounts to an active company.".into()); }
+        tx.execute("INSERT INTO provider_accounts(id,world_id,provider_id,label,auth_kind,status) VALUES(?1,?2,?3,?4,'cli','connected')", params![id, world_id, provider, label]).map_err(failed)?;
+        tx.execute("INSERT INTO cli_environments(account_id,runtime,profile_path,isolation_strategy) VALUES(?1,?2,?3,?4)", params![id, runtime, profile, isolation]).map_err(failed)?;
+    }
+    tx.commit().map_err(failed)?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub async fn connectivity_cli_status(account_id: String, db: State<'_, crate::Db>) -> R<bool> {
+    let (runtime, profile) = {
+        let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
+        conn.query_row(
+            "SELECT runtime,profile_path FROM cli_environments WHERE account_id=?1",
+            [&account_id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )
+        .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "CLI account not found.")?
+    };
+    let profile_path = PathBuf::from(&profile);
+    if runtime == "gemini" {
+        // shortcut: Gemini has no status command, so the saved Google sign-in file stands for it; an expired sign-in shows up when work runs.
+        let authenticated = fs::metadata(profile_path.join(".gemini").join("oauth_creds.json")).is_ok_and(|m| m.len() > 0);
+        let conn = db.0.lock().map_err(|_| "Database unavailable.")?;
+        conn.execute("UPDATE provider_accounts SET status=?1,updated_at=unixepoch() WHERE id=?2", params![if authenticated { "connected" } else { "needs_auth" }, account_id])
+            .map_err(|_| "Could not update CLI account status.")?;
+        return Ok(authenticated);
+    }
+    let authenticated = signed_in(runtime, profile).await?;
     let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     conn.execute(
         "UPDATE provider_accounts SET status=?1,updated_at=unixepoch() WHERE id=?2",
@@ -697,22 +753,6 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn claude_events_become_progress_lines_and_the_final_answer() {
-        use std::io::Read;
-        let events = concat!(
-            r#"{"type":"system"}"#, "\n",
-            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"C:\\work\\a.txt"}},{"type":"text","text":"Saved\nit."}]}}"#, "\n",
-            r#"{"type":"result","result":"All done."}"#, "\n",
-            "plain warning"
-        );
-        let answer = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let mut seen = String::new();
-        super::ClaudeFeed::new(events.as_bytes(), answer.clone()).read_to_string(&mut seen).unwrap();
-        assert_eq!(seen, "Write a.txt\nSaved it.\nplain warning\n");
-        assert_eq!(answer.lock().unwrap().as_deref(), Some("All done."));
-    }
-
-    #[test]
     fn prompts_beyond_the_command_line_limit_reach_the_agent_intact() {
         // 100,000 characters is the accepted maximum and three times the Windows command-line cap.
         let prompt = "task ".repeat(20_000);
@@ -768,7 +808,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
     }
 
     #[cfg(windows)]
@@ -794,7 +834,7 @@ pub struct EmployeeAccount {
     is_default: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 pub struct CliExecution {
     id: String,
     account_id: Option<String>,
@@ -811,6 +851,9 @@ pub struct CliExecution {
     error_truncated: Option<bool>,
     started_at: Option<i64>,
     finished_at: Option<i64>,
+    cost_usd: Option<f64>,
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
 }
 
 struct RunningExecution {
@@ -847,6 +890,8 @@ pub fn stop_all_executions() {
     }
 }
 
+pub fn running_count() -> usize { RUNNING_EXECUTIONS.lock().map_or(0, |r| r.len()) }
+
 /// People and companies cannot be removed from under a running agent.
 pub(crate) fn ensure_nothing_running(conn: &rusqlite::Connection, world_id: &str, employee_id: Option<&str>) -> R<()> {
     let busy: bool = conn.query_row(
@@ -876,13 +921,22 @@ fn send_prompt(mut stdin: impl std::io::Write, prompt: &str) {
     let _ = stdin.write_all(prompt.as_bytes());
 }
 
+#[cfg(not(windows))]
+pub(crate) fn stop_tree(_: u32) -> R<()> { Err("Stopping processes is supported on Windows only.".into()) }
+
 #[cfg(windows)]
 fn terminate_execution_tree(child: &mut Child) -> R<()> {
+    stop_tree(child.id())
+}
+
+/// Ends a process and everything it started.
+#[cfg(windows)]
+pub(crate) fn stop_tree(process: u32) -> R<()> {
     use std::os::windows::process::CommandExt;
     let windows_dir = std::env::var_os("SystemRoot").ok_or("Windows directory unavailable.")?;
     let taskkill = PathBuf::from(windows_dir).join("System32").join("taskkill.exe");
     let status = std::process::Command::new(taskkill)
-        .args(["/PID", &child.id().to_string(), "/T", "/F"])
+        .args(["/PID", &process.to_string(), "/T", "/F"])
         .creation_flags(0x08000000)
         .status()
         .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not signal the agent process.")?;
@@ -1004,59 +1058,6 @@ fn drain_utf8(pending: &mut Vec<u8>) -> String {
     }
 }
 
-/// Turns Claude's stream-json events into readable progress lines and keeps the final answer apart.
-struct ClaudeFeed<Rd> {
-    events: std::io::BufReader<Rd>,
-    pending: std::collections::VecDeque<u8>,
-    answer: Arc<Mutex<Option<String>>>,
-}
-
-impl<Rd: std::io::Read> ClaudeFeed<Rd> {
-    fn new(source: Rd, answer: Arc<Mutex<Option<String>>>) -> Self {
-        Self { events: std::io::BufReader::new(source), pending: Default::default(), answer }
-    }
-
-    fn describe(&self, line: &str) -> String {
-        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else { return format!("{}\n", line.trim_end()) };
-        if event["type"] == "result" {
-            if let (Some(text), Ok(mut answer)) = (event["result"].as_str(), self.answer.lock()) {
-                *answer = Some(text.to_string());
-            }
-        }
-        if event["type"] != "assistant" { return String::new(); }
-        let mut out = String::new();
-        for part in event["message"]["content"].as_array().into_iter().flatten() {
-            let step = if part["type"] == "tool_use" {
-                let input = &part["input"];
-                let detail = ["file_path", "command", "pattern"].iter().find_map(|k| input[*k].as_str()).unwrap_or("");
-                let detail = if input["file_path"].is_string() { detail.rsplit(['/', '\\']).next().unwrap_or("") } else { detail };
-                format!("{} {}", part["name"].as_str().unwrap_or("Working"), detail)
-            } else {
-                part["text"].as_str().unwrap_or("").to_string()
-            };
-            let step = step.split_whitespace().collect::<Vec<_>>().join(" ");
-            if !step.is_empty() {
-                out.extend(step.chars().take(200));
-                out.push('\n');
-            }
-        }
-        out
-    }
-}
-
-impl<Rd: std::io::Read> std::io::Read for ClaudeFeed<Rd> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        use std::io::BufRead;
-        while self.pending.is_empty() {
-            let mut line = Vec::new();
-            if self.events.read_until(b'\n', &mut line)? == 0 { return Ok(0); }
-            let text = self.describe(&String::from_utf8_lossy(&line));
-            self.pending.extend(text.into_bytes());
-        }
-        self.pending.read(buf)
-    }
-}
-
 fn read_capped<Rd: std::io::Read>(
     mut reader: Rd,
     cap: usize,
@@ -1103,8 +1104,29 @@ fn read_capped<Rd: std::io::Read>(
     CapturedOutput { bytes: retained, truncated, read_failed }
 }
 
-#[tauri::command]
+/// The longest a run may take before it is stopped as stuck.
+const RUN_LIMIT: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
 
+/// The conversation this employee already has about this assignment, and the last answer in it.
+fn earlier(conn: &rusqlite::Connection, run: &str, work: &str, employee: &str, account: &str, folder: &str) -> rusqlite::Result<(Option<String>, Option<String>)> {
+    let last: Option<(Option<String>, String)> = conn.query_row(
+        "SELECT session_id,status FROM connectivity_executions WHERE work_id=?1 AND employee_id=?2 AND account_id=?3 AND working_directory=?4 AND id<>?5
+          AND permission_mode='workspace_write' ORDER BY started_at DESC,rowid DESC LIMIT 1",
+        params![work, employee, account, folder, run], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let session = match last {
+        // A conversation that failed when it was picked up again is left behind, or it would fail every time.
+        Some((Some(session), status)) => {
+            let used: i64 = conn.query_row("SELECT COUNT(*) FROM connectivity_executions WHERE session_id=?1", [&session], |r| r.get(0))?;
+            (status != "failed" || used < 2).then_some(session)
+        }
+        _ => None,
+    };
+    let answer = conn.query_row("SELECT output FROM connectivity_executions WHERE work_id=?1 AND id<>?2 AND status='succeeded' ORDER BY started_at DESC,rowid DESC LIMIT 1",
+        params![work, run], |r| r.get(0)).optional()?;
+    Ok((session, answer))
+}
+
+#[tauri::command]
 pub async fn connectivity_run_cli(
     world_id: String,
     account_id: Option<String>,
@@ -1115,6 +1137,7 @@ pub async fn connectivity_run_cli(
     prompt: String,
     permission_mode: String,
     allow_commands: Option<bool>,
+    window: tauri::WebviewWindow,
     db: State<'_, crate::Db>,
 ) -> R<CliExecution> {
     let account_id = match account_id {
@@ -1151,7 +1174,7 @@ pub async fn connectivity_run_cli(
         return Err("Working directory must be a folder.".into());
     }
     let execution_id = uuid::Uuid::new_v4().to_string();
-    let (runtime, profile, employee_context, skills, api_key) = {
+    let (runtime, profile, employee_context, skills, api_key, resume, last_answer, project) = {
         let guard = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
         let conn = guard.unchecked_transaction().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Could not verify execution context.")?;
         // An Anthropic or OpenAI API key drives the same agent as the sign-in does.
@@ -1217,6 +1240,10 @@ pub async fn connectivity_run_cli(
                 .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not check for a running task.")?;
             if busy { return Err("This assignment is already running.".into()); }
         }
+        if permission_mode == "workspace_write" {
+            // Two at once would overwrite each other, and neither's changes could be told apart.
+            if !crate::checkpoints::writing_in(&conn, &cwd)?.is_empty() { return Err("Someone is already working in this project folder. Wait for them to finish, or stop them first.".into()); }
+        }
         conn.execute(
             "INSERT INTO connectivity_executions(id,world_id,account_id,employee_id,work_id,runtime,working_directory,permission_mode,status)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'running')",
@@ -1230,8 +1257,15 @@ pub async fn connectivity_run_cli(
             ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save the assignment revision for this execution.")?;
             if n != 1 { return Err("Assignment is no longer available.".into()); }
         }
+        let (session, answer) = match (&work_id, &employee_id) {
+            (Some(work), Some(employee)) if permission_mode == "workspace_write" => earlier(&conn, &execution_id, work, employee, &account_id, &cwd.to_string_lossy())
+                .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not read the earlier work on this assignment.")?,
+            _ => (None, None),
+        };
+        let resume = session.filter(|id| profile_folder(&runtime, &profile).is_some_and(|folder| crate::agent_feed::has_session(&runtime, &folder, id)));
+        let project = if permission_mode == "workspace_write" { crate::checkpoints::project_of(&conn, &world_id, &cwd) } else { None };
         conn.commit().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_|"Could not reserve execution.")?;
-        (runtime, profile, context, skills, api_key)
+        (runtime, profile, context, skills, api_key, resume, answer, project)
     };
     let run_id = execution_id.clone();
     let record_account = account_id.clone();
@@ -1240,7 +1274,12 @@ pub async fn connectivity_run_cli(
     let record_runtime = runtime.clone();
     let record_cwd = cwd.to_string_lossy().into_owned();
     let record_permission = permission_mode.clone();
-    let task_prompt = format!("{}\nUser task:\n{}", employee_context, prompt);
+    // In a new conversation the employee cannot remember what they answered before.
+    let before = match (&resume, last_answer) {
+        (None, Some(answer)) => format!("\nYour previous answer on this assignment, for reference:\n{}\n", answer.chars().take(6000).collect::<String>()),
+        _ => String::new(),
+    };
+    let task_prompt = format!("{employee_context}{before}\nUser task:\n{prompt}");
     let database_path = db.1.clone();
     let execution_world = world_id.clone();
     let worker = tauri::async_runtime::spawn_blocking(move || -> R<CliExecution> {
@@ -1249,65 +1288,28 @@ pub async fn connectivity_run_cli(
             let dir = database_path.parent().unwrap_or(Path::new(".")).join("skill-stage").join(&run_id);
             crate::device_skills::stage(&skills, dir)?
         } else { None };
-        let (provider, args, env_name) = match runtime.as_str() {
-            "claude_code" => {
-                // The prompt goes through stdin: Windows caps a command line at 32,767 characters.
-                let mut args = vec![
-                    "-p".to_string(),
-                    // Events arrive as the agent works; ClaudeFeed makes them readable.
-                    "--output-format".into(),
-                    "stream-json".into(),
-                    "--verbose".into(),
-                    "--permission-mode".into(),
-                ];
-                args.push(if permission_mode == "read_only" {
-                    "plan".into()
-                } else {
-                    "acceptEdits".into()
-                });
-                // Unrestricted shell access is opt-in for work that starts by itself.
-                if permission_mode != "read_only" && allow_commands.unwrap_or(true) {
-                    // Without this a print-mode run cannot run tests, builds or skill scripts: it cannot ask for approval.
-                    args.extend(["--allowedTools".into(), "Bash".into(), "PowerShell".into()]);
-                }
-                if let Some(dir) = staged.as_ref() {
-                    args.push("--add-dir".into());
-                    args.push(dir.0.to_string_lossy().into_owned());
-                }
-                ("claude", args, "CLAUDE_CONFIG_DIR")
-            }
-            "codex" => {
-                let args = vec![
-                    // exec never asks for approval; plain output is the agent's final answer only.
-                    "exec".into(),
-                    // Project work folders are not git repositories; the sandbox still confines writes.
-                    "--skip-git-repo-check".into(),
-                    "--sandbox".into(),
-                    if permission_mode == "read_only" {
-                        "read-only".into()
-                    } else {
-                        "workspace-write".into()
-                    },
-                    "--cd".into(),
-                    cwd.to_string_lossy().into_owned(),
-                    // "-" makes codex read the prompt from stdin.
-                    "-".into(),
-                ];
-                ("codex", args, "CODEX_HOME")
-            }
-            "gemini" => {
-                // Not a terminal, so Gemini runs once on the prompt from stdin. It may edit files but never runs commands unasked.
-                let mode = if permission_mode == "read_only" { "plan" } else { "auto_edit" };
-                ("gemini", vec!["--approval-mode".to_string(), mode.into()], "GEMINI_CLI_HOME")
-            }
-            _ => return Err("Unsupported CLI runtime.".into()),
-        };
+        let folder = cwd.to_string_lossy().into_owned();
+        if runtime == "claude_code" && (permission_mode == "read_only" || !allow_commands.unwrap_or(false)) { crate::agent_feed::harmless_settings(&cwd)?; }
+        let (provider, args, env_name) = crate::agent_feed::arguments(&crate::agent_feed::Start {
+            runtime: &runtime, read_only: permission_mode == "read_only", allow_commands: allow_commands.unwrap_or(false),
+            resume: resume.as_deref(), run: &run_id, folder: &folder, skills: staged.as_ref().map(|dir| dir.0.as_path()),
+        })?;
         let cli =
             crate::terminal_accounts::install(provider)?.ok_or("Required CLI is not installed.")?;
+        // Saved before anything starts, so whatever this run does can be seen and undone.
+        let checkpoint = project.map(|project| crate::checkpoints::Store::new(&database_path, &project, &cwd));
+        let session = resume.clone().or((runtime == "claude_code").then(|| run_id.clone()));
+        let before = checkpoint.as_ref().map(crate::checkpoints::Store::save);
+        if let Ok(conn) = crate::db::open(&database_path) {
+            let _ = conn.execute("UPDATE connectivity_executions SET session_id=?2,before_state=?3,checkpoint_note=?4 WHERE id=?1",
+                params![run_id, session, before.as_ref().and_then(|b| b.as_ref().ok()), before.as_ref().and_then(|b| b.as_ref().err())])
+                .inspect_err(|e| crate::errlog::record(e, file!(), line!()));
+        }
+        if let (Some(store), Some(Ok(before))) = (&checkpoint, &before) { store.begun(&run_id, before); }
         let mut command = cli.command();
+        use_profile(&mut command, env_name, &profile);
         command
             .args(args)
-            .env(env_name, &profile)
             .current_dir(&cwd)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -1356,11 +1358,11 @@ pub async fn connectivity_run_cli(
         let stdout_id = run_id.clone();
         let stderr_db = database_path.clone();
         let stderr_id = run_id.clone();
-        let answer = Arc::new(Mutex::new(None::<String>));
-        let stdout: Box<dyn std::io::Read + Send> = if runtime == "claude_code" {
-            Box::new(ClaudeFeed::new(stdout, Arc::clone(&answer)))
-        } else {
+        let learned = Arc::new(Mutex::new(crate::agent_feed::Learned::default()));
+        let stdout: Box<dyn std::io::Read + Send> = if runtime == "gemini" {
             Box::new(stdout)
+        } else {
+            Box::new(crate::agent_feed::Feed::new(stdout, Arc::clone(&learned)))
         };
         let out_thread = std::thread::spawn(move || {
             read_capped(stdout, 512 * 1024, stdout_db, stdout_id, "output")
@@ -1375,7 +1377,7 @@ pub async fn connectivity_run_cli(
                 if let Some(status) = process.child.try_wait().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Agent process status unavailable.")? {
                     break (status, process.cancelled, false);
                 }
-                if start.elapsed() > std::time::Duration::from_secs(30 * 60) {
+                if start.elapsed() > RUN_LIMIT {
                     #[cfg(windows)]
                     if terminate_execution_tree(&mut process.child).is_err() {
                         let _ = process.child.kill();
@@ -1390,13 +1392,36 @@ pub async fn connectivity_run_cli(
 
         let captured = out_thread.join().unwrap_or(CapturedOutput { read_failed: true, ..Default::default() });
         let errors = err_thread.join().unwrap_or(CapturedOutput { read_failed: true, ..Default::default() });
-        let output_truncated = if captured.truncated { Some(true) } else if captured.read_failed { None } else { Some(false) };
+        let mut output_truncated = if captured.truncated { Some(true) } else if captured.read_failed { None } else { Some(false) };
         let mut output = String::from_utf8_lossy(&captured.bytes).into_owned();
         // Existing submitted artifacts preserve this marker until delivery records
         // carry their own structured truncation metadata.
         if captured.truncated { output.push_str("\n[stdout truncated at 512 KiB]"); }
         // The delivery is the agent's answer; progress lines remain only when there is none.
-        if let Some(text) = answer.lock().ok().and_then(|mut a| a.take()) { output = text; }
+        let learned = std::mem::take(&mut *learned.lock().unwrap_or_else(|e| e.into_inner()));
+        if let Some(mut text) = learned.answer {
+            // The answer is held to the same limit as the progress it replaces.
+            let cap = 512 * 1024;
+            output_truncated = Some(text.len() > cap);
+            if text.len() > cap {
+                let mut end = cap;
+                while !text.is_char_boundary(end) { end -= 1; }
+                text.truncate(end);
+                text.push_str("\n[answer truncated at 512 KiB]");
+            }
+            output = text;
+        }
+        let after = checkpoint.as_ref().filter(|_| matches!(before, Some(Ok(_)))).map(crate::checkpoints::Store::save);
+        let mut cost = learned.session_cost;
+        if let Ok(conn) = crate::db::open(&database_path) {
+            let session = learned.session.or(session);
+            // Claude counts the whole conversation, so earlier runs' shares are taken off.
+            let spent: f64 = conn.query_row("SELECT COALESCE(SUM(cost_usd),0) FROM connectivity_executions WHERE session_id=?1 AND id<>?2", params![session, run_id], |r| r.get(0)).unwrap_or(0.0);
+            cost = cost.map(|c| (c - spent).max(0.0));
+            let _ = conn.execute("UPDATE connectivity_executions SET session_id=?2,after_state=?3,checkpoint_note=COALESCE(?4,checkpoint_note),cost_usd=?5,input_tokens=?6,output_tokens=?7 WHERE id=?1",
+                params![run_id, session, after.as_ref().and_then(|a| a.as_ref().ok()), after.as_ref().and_then(|a| a.as_ref().err()), cost, learned.input_tokens, learned.output_tokens])
+                .inspect_err(|e| crate::errlog::record(e, file!(), line!()));
+        }
         let error_full = String::from_utf8_lossy(&errors.bytes);
         let error_truncated = if errors.truncated || error_full.chars().count() > 4000 { Some(true) } else if errors.read_failed { None } else { Some(false) };
         let error_text = error_full
@@ -1405,14 +1430,9 @@ pub async fn connectivity_run_cli(
             .collect::<String>();
         Ok(CliExecution {
             id: run_id.clone(),
-            account_id: None,
-            employee_id: None,
-            work_id: None,
-            runtime: None,
-            working_directory: None,
-            permission_mode: None,
-            started_at: None,
-            finished_at: None,
+            cost_usd: cost,
+            input_tokens: learned.input_tokens,
+            output_tokens: learned.output_tokens,
             status: if cancelled {
                 "cancelled"
             } else if timed_out {
@@ -1438,6 +1458,7 @@ pub async fn connectivity_run_cli(
             } else {
                 Some(error_text)
             },
+            ..Default::default()
         })
     })
     .await;
@@ -1445,40 +1466,20 @@ pub async fn connectivity_run_cli(
         Ok(Ok(value)) => value,
         Ok(Err(error)) => CliExecution {
             id: execution_id.clone(),
-            account_id: None,
-            employee_id: None,
-            work_id: None,
-            runtime: None,
-            working_directory: None,
-            permission_mode: None,
             status: "failed".into(),
-            exit_code: None,
-            output: String::new(),
-            output_truncated: None,
-            error_truncated: None,
             error: Some(error),
-            started_at: None,
-            finished_at: None,
+            ..Default::default()
         },
         Err(_) => CliExecution {
             id: execution_id.clone(),
-            account_id: None,
-            employee_id: None,
-            work_id: None,
-            runtime: None,
-            working_directory: None,
-            permission_mode: None,
             status: "failed".into(),
-            exit_code: None,
-            output: String::new(),
-            output_truncated: None,
-            error_truncated: None,
             error: Some("Agent execution worker failed.".into()),
-            started_at: None,
-            finished_at: None,
+            ..Default::default()
         },
     };
     let mut final_result = final_result;
+    // The taskbar button lights up when the owner is in another window.
+    if !window.is_focused().unwrap_or(true) { let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational)); }
     final_result.account_id = Some(record_account);
     final_result.employee_id = record_employee;
     final_result.work_id = record_work;
@@ -1525,10 +1526,10 @@ pub fn connectivity_execution_output(
 ) -> R<CliExecution> {
     let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
     conn.query_row(
-        "SELECT id,account_id,employee_id,work_id,runtime,working_directory,permission_mode,status,exit_code,output,error,started_at,finished_at,output_truncated,error_truncated FROM connectivity_executions WHERE id=?1 AND world_id=?2",
+        "SELECT id,account_id,employee_id,work_id,runtime,working_directory,permission_mode,status,exit_code,output,error,started_at,finished_at,output_truncated,error_truncated,cost_usd,input_tokens,output_tokens FROM connectivity_executions WHERE id=?1 AND world_id=?2",
         params![execution_id, world_id], |r| Ok(CliExecution {
             id:r.get(0)?, account_id:r.get(1)?, employee_id:r.get(2)?, work_id:r.get(3)?, runtime:r.get(4)?,
-            working_directory:r.get(5)?, permission_mode:r.get(6)?, status:r.get(7)?, exit_code:r.get(8)?, output:r.get(9)?, error:r.get(10)?, started_at:r.get(11)?, finished_at:r.get(12)?,output_truncated:r.get(13)?,error_truncated:r.get(14)?
+            working_directory:r.get(5)?, permission_mode:r.get(6)?, status:r.get(7)?, exit_code:r.get(8)?, output:r.get(9)?, error:r.get(10)?, started_at:r.get(11)?, finished_at:r.get(12)?,output_truncated:r.get(13)?,error_truncated:r.get(14)?, cost_usd:r.get(15)?, input_tokens:r.get(16)?, output_tokens:r.get(17)?
         })
     ).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Execution was not found in this company.".into())
 }
@@ -1541,7 +1542,7 @@ pub fn connectivity_execution_history(
     db: State<crate::Db>,
 ) -> R<Vec<CliExecution>> {
     let conn = db.0.lock().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Database unavailable.")?;
-    let mut stmt=conn.prepare("SELECT id,account_id,employee_id,work_id,runtime,working_directory,permission_mode,status,exit_code,CASE WHEN ?3 THEN output ELSE '' END,CASE WHEN ?3 THEN error END,started_at,finished_at,output_truncated,error_truncated FROM connectivity_executions WHERE world_id=?1 ORDER BY started_at DESC LIMIT ?2")
+    let mut stmt=conn.prepare("SELECT id,account_id,employee_id,work_id,runtime,working_directory,permission_mode,status,exit_code,CASE WHEN ?3 THEN output ELSE '' END,CASE WHEN ?3 THEN error END,started_at,finished_at,output_truncated,error_truncated,cost_usd,input_tokens,output_tokens FROM connectivity_executions WHERE world_id=?1 ORDER BY started_at DESC LIMIT ?2")
         .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not load execution history.")?;
     let rows = stmt
         .query_map(
@@ -1563,6 +1564,9 @@ pub fn connectivity_execution_history(
                     finished_at: r.get(12)?,
                     output_truncated: r.get(13)?,
                     error_truncated: r.get(14)?,
+                    cost_usd: r.get(15)?,
+                    input_tokens: r.get(16)?,
+                    output_tokens: r.get(17)?,
                 })
             },
         )
@@ -1772,7 +1776,7 @@ mod connectivity_backend_tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         let accepts_cancelled: bool = conn.execute(
             "INSERT INTO connectivity_executions(id,world_id,account_id,runtime,working_directory,permission_mode,status) VALUES('cancelled-test','w','a','codex','C:/workspace','read_only','cancelled')", [],
         ).is_ok();
@@ -1850,6 +1854,39 @@ mod connectivity_runtime_tests {
         assert!(process.child.wait().unwrap().success());
         assert!(process.cancel(|_| panic!("exited process reached the terminator")).is_err());
         assert!(!process.cancelled);
+    }
+
+    #[test]
+    fn this_computers_sign_in_is_reused_once_and_never_deleted() {
+        let conn = crate::db::memory();
+        conn.execute("INSERT INTO palace_worlds(id,name,description) VALUES('w','One','')", []).unwrap();
+        let add = || add_device_account(&conn, "w", "claude_code", "anthropic", "claude_config_dir", "Claude on this computer").unwrap();
+        assert_eq!(add(), add());
+        assert!(add_device_account(&conn, "missing", "codex", "openai", "codex_home", "x").is_err());
+        let made = Path::new("C:/data/cli-accounts");
+        assert!(own_profile(made, "C:/data/cli-accounts/codex/id"));
+        for other in ["device:w:claude_code", "C:/data/cli-accounts", "C:/data/cli-accounts/codex", "C:/data/cli-accounts/../x", "C:/Users/me/.claude", ""] { assert!(!own_profile(made, other), "{other}"); }
+        let mut command = std::process::Command::new("x");
+        use_profile(&mut command, "CLAUDE_CONFIG_DIR", "device:w:claude_code");
+        assert_eq!(command.get_envs().count(), 0);
+    }
+
+    #[test]
+    fn sent_back_work_continues_its_conversation_unless_that_keeps_failing() {
+        let conn = crate::db::memory();
+        let run = |id: &str, employee: &str, status: &str, session: Option<&str>| conn.execute(
+            "INSERT INTO connectivity_executions(id,world_id,account_id,employee_id,work_id,runtime,working_directory,permission_mode,status,output,session_id)
+             VALUES(?1,'w','a',?2,'job','codex','C:/w','workspace_write',?3,'answer '||?1,?4)", params![id, employee, status, session]).unwrap();
+        let ask = |employee: &str| earlier(&conn, "now", "job", employee, "a", "C:/w").unwrap();
+        assert_eq!(ask("e"), (None, None));
+        run("1", "e", "succeeded", Some("s"));
+        assert_eq!(ask("e"), (Some("s".into()), Some("answer 1".into())));
+        // Another employee has not been part of that conversation, but gets the answer.
+        assert_eq!(ask("other"), (None, Some("answer 1".into())));
+        run("2", "e", "failed", Some("s"));
+        assert_eq!(ask("e"), (None, Some("answer 1".into())));
+        run("3", "e", "interrupted", Some("t"));
+        assert_eq!(ask("e").0.as_deref(), Some("t"));
     }
 
     #[test]

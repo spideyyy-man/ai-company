@@ -88,6 +88,13 @@ body:has(.company-workspace){overflow:hidden}
   & .sheet-title strong{font:650 19px var(--display)}
   & .pal-workforce[data-sheet] :is(.campus-toolbar,.hud-rail,.hud-room,.hud-hint,.hq-path,.pal-hall>.pw-actions[aria-label="Camera controls"]),& .pal-workforce[data-sheet]>.pw-bar{display:none}
 
+  /* The Studio fills the window; the view switcher joins its top row. */
+  & .pal-workforce[data-sheet=Studio] .pw-nav{z-index:36;top:57px;right:8px;padding:2px;background:none;border-color:transparent;box-shadow:none}
+  & .pal-workforce[data-sheet=Studio] .world-toasts{bottom:14px;:is(.work-live:not([data-state=failed]),.work-finished){display:none}}
+  &:has(.pal-workforce[data-sheet]) .company-welcome{display:none}
+  @media(max-width:1500px){& .pal-workforce[data-sheet=Studio] .pw-nav button{padding-inline:8px;svg{display:none}}}
+  @media(max-width:1040px){& .pal-workforce[data-sheet=Studio] .pw-nav button{font-size:12px;padding-inline:5px}}
+
   @media(max-width:1180px){
     & .pw-nav button svg{display:none}
     & .company-masthead h1{font-size:0;gap:0}

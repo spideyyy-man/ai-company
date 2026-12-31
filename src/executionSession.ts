@@ -1,5 +1,6 @@
 import { connectivity } from "./connectIpc";
 import { errorMessage } from "./api";
+import { commandsAllowed } from "./autoWork";
 import type { Execution, PermissionMode, RunRequest } from "./connectivityTypes";
 
 export interface ExecutionDraft {
@@ -50,4 +51,4 @@ export function createExecutionSessions(run: (request: RunRequest) => Promise<Ex
     },
   };
 }
-export const executionSessions=createExecutionSessions(request=>connectivity("connectivity_run_cli",request));
+export const executionSessions=createExecutionSessions(request=>connectivity("connectivity_run_cli",{...request,allowCommands:commandsAllowed(request.worldId)}));

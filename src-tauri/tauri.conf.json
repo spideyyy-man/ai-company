@@ -16,13 +16,14 @@
         "title": "AI Company",
         "width": 1280,
         "height": 850,
+        "browserAcceleratorKeys": false,
         "minWidth": 860,
         "minHeight": 680,
         "backgroundColor": "#0c1018"
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost blob:; img-src 'self' data: blob:; font-src 'self' data:"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost blob:; img-src 'self' data: blob:; font-src 'self' data:; frame-src http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'"
     }
   },
   "bundle": {

@@ -6,10 +6,12 @@ import {StagePlanner} from "./StagePlanner";
 import {GeminiHandoff} from "./GeminiHandoff";
 import {Button,Field} from "./CompanyControls";
 import {AssignmentRuns,type CrossLinks} from "./WorkNavigation";
-import { Activity, useState, useRef, useSyncExternalStore, type FormEvent } from "react";
+import { Activity, useState, useRef, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import {DirectorBrief} from "./DirectorBrief";
 import type { Employee } from "./Workforce";
 import {incompleteArtifact} from "./runHistory";
+import {RunChanges} from "../studio/RunChanges";
+import {studio} from "../studio/open";
 
 export interface Work {details?:AssignmentDetails|null;blockedBy?:string[];id:string;project:string;title:string;criteria:string;owner:string;contributor:string|null;state:string;revision:number;reason:string;
   reviewEvidence?:{reviewRevision:number;deliveryVersion:number;criterion:string;outcome:string;evidence:string}[];
@@ -18,17 +20,19 @@ export interface Work {details?:AssignmentDetails|null;blockedBy?:string[];id:st
   deliveries:{version:number;content:string;created:string;author:string;adapter:string;model:string}[];events:{state:string;reason:string;created:string}[]}
 export type DeskAction=(cmd:string,args:Record<string,unknown>,message:string,done?:()=>void)=>Promise<void>;
 // Owner review: accept the latest version, or send it back with a note and the employee starts again.
-function QuickReview({work,owner,busy,decide,restart}:{work:Work;owner:string;busy:boolean;decide:(kind:"accept"|"revise",note:string,after?:()=>void)=>unknown;restart:(note:string)=>void}){
+function QuickReview({work,owner,busy,decide,restart,changes}:{changes?:ReactNode;work:Work;owner:string;busy:boolean;decide:(kind:"accept"|"revise",note:string,after?:()=>void)=>unknown;restart:(note:string)=>void}){
   const [note,setNote]=useState("");
   return <section className="quick-review" aria-label={"Review "+work.title}><h5>{owner} finished version {work.deliveries[0].version}. What do you think?</h5>
+    {changes}
     <div className="quick-review-actions"><button className="primary-btn" disabled={busy} onClick={()=>void decide("accept","The owner accepted this version.")}>Accept</button>
     <label>Or tell {owner} what to change<textarea rows={2} maxLength={1500} value={note} onChange={e=>setNote(e.target.value)}/></label>
     <button disabled={busy||!note.trim()} onClick={()=>{const text=note.trim();void decide("revise",text,()=>restart(text))}}>Send back to {owner}</button></div>
     </section>;
 }
 /** One-press approval of the latest result, used by the work desk and the approvals list. */
-export function ReviewCard({worldId,work:w,employees,busy,act}:{worldId:string;work:Work;employees:Employee[];busy:boolean;act:DeskAction}){
-  return <QuickReview key={"q"+w.id+w.revision} work={w} busy={busy} owner={employees.find(e=>e.id===w.owner)?.name??"The employee"}
+export function ReviewCard({worldId,work:w,employees,busy,act,onFile,onRestored}:{onFile?:(path:string)=>void;onRestored?:()=>void;worldId:string;work:Work;employees:Employee[];busy:boolean;act:DeskAction}){
+  const adapter=w.deliveries[0].adapter,execution=adapter.startsWith("cli-run:")?adapter.slice(8):"";
+  return <QuickReview key={"q"+w.id+w.revision} work={w} changes={execution&&<RunChanges worldId={worldId} executionId={execution} onOpen={onFile??(path=>studio.open({project:w.project,execution,path}))} onRestored={onRestored}/>} busy={busy} owner={employees.find(e=>e.id===w.owner)?.name??"The employee"}
     decide={(kind,note,after)=>act("palace_work_action",{id:w.id,action:{kind,revision:w.revision,note,deliveryVersion:w.deliveries[0].version,
       criterionEvidence:w.criteria.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map(()=>({outcome:kind==="accept"?"met":"unmet",evidence:note}))}},kind==="accept"?"Accepted. Nice work.":"Sent back.",kind==="accept"?()=>void startUnblocked(worldId,w.id,employees).catch(()=>{}):after)}
     restart={note=>{const who=employees.find(e=>e.id===w.owner);if(who)void autoRuns.start(worldId,{id:w.id,title:w.title,project:w.project},who,note)}}/>;

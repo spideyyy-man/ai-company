@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod agent_feed;
 mod backup_snapshot;
+mod checkpoints;
 mod company;
 mod connectivity;
 mod db;
@@ -12,9 +14,11 @@ mod operating_instructions;
 mod palace_policy;
 mod palace_skills;
 mod palace_work;
+mod preview;
 mod providers;
 mod run_history;
 mod tasks;
+mod terminal;
 mod terminal_accounts;
 mod workforce;
 mod workspace_files;
@@ -122,23 +126,54 @@ fn palace_set_project_folder(world_id: String, project: String, folder: String, 
     with(&db, |c| palace::set_project_folder(c, &world_id, &project, &folder))
 }
 
-/// The project's folder; the first time someone works on a project without one, a folder is made in the app's data folder.
+/// Where folders for new projects are made: somewhere the owner can find them.
+struct WorkRoot(PathBuf);
+
+/// A project's name as a folder name Windows accepts.
+fn folder_name(project: &str) -> String {
+    let clean: String = project.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).take(60).collect();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let clean = clean.trim_matches(['.', ' ']);
+    let stem = clean.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    let numbered = |base: &str| stem.strip_prefix(base).is_some_and(|n| n.len() == 1 && n.bytes().all(|b| b.is_ascii_digit()));
+    if clean.is_empty() { "Project".into() }
+    else if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT") { format!("Project {clean}") }
+    else { clean.into() }
+}
+
+/// The project's folder; the first time someone works on a project without one, a folder with its name is made.
 #[tauri::command]
-fn company_work_folder(world_id: String, project: String, db: State<Db>) -> R<String> {
-    let made = db.1.parent().unwrap_or(std::path::Path::new(".")).join("work").join(&project);
+fn company_work_folder(world_id: String, project: String, root: State<WorkRoot>, db: State<Db>) -> R<String> {
     with(&db, |c| {
-        let saved: Option<String> = c
-            .query_row("SELECT path FROM project_folders WHERE project_id=?1", [&project], |r| r.get(0))
-            .ok();
+        let path = |c: &Connection| c.query_row("SELECT path FROM project_folders WHERE project_id=?1", [&project], |r| r.get::<_, String>(0));
         // Never swap the owner's chosen folder for an empty one because a drive is briefly missing.
-        if let Some(path) = saved {
+        if let Ok(path) = path(c) {
             return if std::path::Path::new(&path).is_dir() { Ok(path) } else { Err(format!("The project folder {path} is not available. Reconnect it, or choose another in Company settings.")) };
         }
-        std::fs::create_dir_all(&made).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not create the project's work folder.".to_string())?;
+        let name: String = c.query_row("SELECT p.name FROM projects p JOIN palace_world_projects l ON l.project_id=p.id WHERE p.id=?1 AND l.world_id=?2", [&project, &world_id], |r| r.get(0))
+            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "This project is not in this company.".to_string())?;
+        let failed = |e: std::io::Error| { crate::errlog::record(&e, file!(), line!()); "Could not create the project's work folder.".to_string() };
+        std::fs::create_dir_all(&root.0).map_err(failed)?;
+        let name = folder_name(&name);
+        // A folder that is already there may be someone else's work, so a new one is always made.
+        let mut number = 1;
+        let made = loop {
+            let made = root.0.join(if number == 1 { name.clone() } else { format!("{name} {number}") });
+            match std::fs::create_dir(&made) {
+                Ok(()) => break made,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && number < 1000 => number += 1,
+                Err(e) => return Err(failed(e)),
+            }
+        };
         palace::set_project_folder(c, &world_id, &project, &made.to_string_lossy())?;
-        c.query_row("SELECT path FROM project_folders WHERE project_id=?1", [&project], |r| r.get(0))
-            .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save the project's work folder.".to_string())
+        path(c).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Could not save the project's work folder.".to_string())
     })
+}
+
+#[tauri::command]
+fn show_project_folder(world_id: String, project: String, db: State<Db>) -> R<()> {
+    let folder = with(&db, |c| workspace_files::folder(c, &world_id, &project))?;
+    std::process::Command::new("explorer").arg(folder.strip_prefix(r"\\?\").unwrap_or(&folder)).spawn().map(|_| ()).map_err(|_| "Could not open the folder.".into())
 }
 
 /// Read-only listing of a project's folder, confined to that folder (see workspace_files.rs).
@@ -151,6 +186,43 @@ fn palace_project_files(world_id: String, project: String, path: String, db: Sta
 #[tauri::command]
 fn palace_project_file(world_id: String, project: String, path: String, db: State<Db>) -> R<workspace_files::FileContent> {
     with(&db, |c| workspace_files::read(c, &world_id, &project, &path))
+}
+
+/// Saves an edited file; false means it changed on disk since it was opened, and nothing was written.
+#[tauri::command]
+fn palace_save_project_file(world_id: String, project: String, path: String, expected: String, content: String, db: State<Db>) -> R<bool> {
+    let saved = with(&db, |c| workspace_files::save(c, &world_id, &project, &path, &expected, &content))?;
+    if saved { checkpoints::made_by_owner(&db, &world_id, &project, &path); }
+    Ok(saved)
+}
+
+#[tauri::command]
+fn palace_create_project_entry(world_id: String, project: String, path: String, folder: bool, db: State<Db>) -> R<()> {
+    with(&db, |c| workspace_files::create(c, &world_id, &project, &path, folder))?;
+    if !folder { checkpoints::made_by_owner(&db, &world_id, &project, &path); }
+    Ok(())
+}
+
+/// The folder the owner picks in the Windows dialog, or nothing when they close it.
+#[tauri::command]
+async fn choose_folder(window: tauri::WebviewWindow) -> R<Option<String>> {
+    checkpoints::blocking(move || Ok(rfd::FileDialog::new().set_parent(&window).pick_folder().map(|p| p.to_string_lossy().into_owned()))).await
+}
+
+static UNSAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ASKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The page tells whether closing now would lose typed text; Windows does not ask the page itself.
+#[tauri::command]
+fn set_unsaved(unsaved: bool) { UNSAVED.store(unsaved, std::sync::atomic::Ordering::Relaxed); }
+
+/// What closing now would interrupt, or None when nothing would be lost.
+fn closing_question(working: usize, unsaved: bool) -> Option<String> {
+    let mut parts = Vec::new();
+    if unsaved { parts.push("You have changes that are not saved. Closing loses them.".to_string()); }
+    if working > 0 {
+        parts.push(format!("{} still working. Closing stops them; what they saved stays, and you can continue the work next time.", if working == 1 { "One employee is".to_string() } else { format!("{working} employees are") }));
+    }
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 async fn worker<T: Send + 'static>(
@@ -195,6 +267,12 @@ fn company_create_project(world_id: String, name: String, db: State<Db>) -> R<St
         Ok(id)
     })
 }
+/// The open lock file, or None while another AI Company uses this data folder.
+fn only_one(dir: &std::path::Path) -> Option<std::fs::File> {
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("open.lock")).ok()?;
+    file.try_lock().ok().map(|_| file)
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -204,6 +282,14 @@ fn main() {
                 dir = PathBuf::from(p)
             }
             std::fs::create_dir_all(&dir)?;
+            // Held until this process ends. A second one would take the first one's running work for abandoned.
+            let mut alone = only_one(&dir);
+            for _ in 0..10 { if alone.is_some() { break; } std::thread::sleep(std::time::Duration::from_millis(300)); alone = only_one(&dir); }
+            let Some(alone) = alone else {
+                rfd::MessageDialog::new().set_title("AI Company").set_description("AI Company is already open. You will find it on the taskbar.").show();
+                std::process::exit(0);
+            };
+            app.manage(alone);
             errlog::init(&dir);
             let path = dir.join("company.sqlite");
             let c = db::open(&path)?;
@@ -213,6 +299,13 @@ fn main() {
                 "UPDATE connectivity_executions SET status='interrupted',finished_at=unixepoch(),process_id=NULL,error=COALESCE(error,'App closed while this execution was active.') WHERE status IN ('queued','running')",
                 [],
             )?;
+            let unfinished = path.clone();
+            std::thread::spawn(move || checkpoints::finish_interrupted(&unfinished));
+            #[allow(unused_mut)]
+            let mut root = app.path().home_dir()?.join("AI Company");
+            #[cfg(debug_assertions)]
+            if std::env::var_os("AI_COMPANY_TEST_DIR").is_some() { root = dir.join("work") }
+            app.manage(WorkRoot(root));
             app.manage(Db(Mutex::new(c), path));
             Ok(())
         })
@@ -230,6 +323,21 @@ fn main() {
             company_work_folder,
             palace_project_files,
             palace_project_file,
+            palace_save_project_file,
+            palace_create_project_entry,
+            choose_folder,
+            show_project_folder,
+            checkpoints::run_changes,
+            checkpoints::run_file,
+            checkpoints::run_undo,
+            checkpoints::project_file_list,
+            checkpoints::project_search,
+            terminal::terminal_open,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_close,
+            preview::preview_start,
+            preview::preview_open_browser,
             workforce::campus_snapshot,
             workforce::palace_roster,
             workforce::palace_create_department,
@@ -275,6 +383,7 @@ fn main() {
             connectivity::connectivity_validate_api_account,
             connectivity::connectivity_generate,
             connectivity::connectivity_create_cli_account,
+            connectivity::connectivity_use_device_account,
             connectivity::connectivity_cli_login,
             connectivity::connectivity_cli_status,
             connectivity::connectivity_models,
@@ -291,13 +400,52 @@ fn main() {
             connectivity::connectivity_employee_memory,
             connectivity::connectivity_archive_employee_memory,
             connectivity::connectivity_remove_account,
-            company_create_project
+            company_create_project,
+            set_unsaved
         ])
         .build(tauri::generate_context!())
         .expect("AI Company failed to start")
-        .run(|_, event| {
+        .run(|app, event| {
+            if let tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::CloseRequested { api, .. }, .. } = &event {
+                if let Some(question) = closing_question(connectivity::running_count(), UNSAVED.load(std::sync::atomic::Ordering::Relaxed)) {
+                    api.prevent_close();
+                    if ASKING.swap(true, std::sync::atomic::Ordering::Relaxed) { return; }
+                    let handle = app.clone();
+                    std::thread::spawn(move || {
+                        let mut ask = rfd::MessageDialog::new().set_title("Close AI Company?").set_description(question)
+                            .set_buttons(rfd::MessageButtons::OkCancelCustom("Close anyway".into(), "Stay".into()));
+                        if let Some(window) = handle.get_webview_window("main") { ask = ask.set_parent(&window); }
+                        let close = ask.show() == rfd::MessageDialogResult::Custom("Close anyway".into());
+                        ASKING.store(false, std::sync::atomic::Ordering::Relaxed);
+                        if close { handle.exit(0) }
+                    });
+                }
+            }
             if let tauri::RunEvent::Exit = event {
                 connectivity::stop_all_executions();
+                terminal::close_all();
+                // Each stopped run still saves what it changed, so the owner can see and undo it next time.
+                let start = std::time::Instant::now();
+                while connectivity::running_count() > 0 && start.elapsed().as_secs() < 20 { std::thread::sleep(std::time::Duration::from_millis(50)); }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn closing_asks_only_when_something_would_be_lost() {
+        use super::closing_question as ask;
+        assert_eq!(ask(0, false), None);
+        assert!(ask(0, true).unwrap().contains("not saved"));
+        assert!(ask(1, false).unwrap().starts_with("One employee is still working"));
+        assert!(ask(2, true).unwrap().contains("not saved") && ask(2, true).unwrap().contains("2 employees are"));
+    }
+
+    #[test]
+    fn project_names_become_safe_folder_names() {
+        for (name, folder) in [("Website", "Website"), (" a/b:c ", "a b c"), ("..", "Project"), ("nul.txt", "Project nul.txt"), ("com1", "Project com1"), ("Company", "Company"), ("Café 2.0.", "Café 2.0")] {
+            assert_eq!(super::folder_name(name), folder);
+        }
+    }
 }

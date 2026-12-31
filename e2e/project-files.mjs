@@ -34,7 +34,7 @@ await visit(async page => {
   }
   await assert.rejects(ipc(page, "palace_project_files", {worldId:otherId, project, path:""}), "foreign company");
   const read = rel => ipc(page, "palace_project_file", {worldId, project, path:rel});
-  assert.deepEqual(await read("README.md"), {name:"README.md", text:"fixture", truncated:false, size:7});
+  assert.deepEqual(await read("README.md"), {name:"README.md", text:"fixture", truncated:false, size:7, editable:true});
   for (const bad of ["", "src", "../secret-outside.txt", "linked/secret-outside.txt", "README.md:stream", "src/../../x.txt", "C:\\Windows\\win.ini"]) {
     const error = await read(bad).then(() => null, e => String(e));
     assert.ok(error, bad + " must be rejected by the viewer");

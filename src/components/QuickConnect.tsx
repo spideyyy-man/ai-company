@@ -2,7 +2,8 @@ import {useEffect, useState} from "react";
 import {ipc} from "../connectIpc";
 import {errorMessage} from "../api";
 import {accountsApi} from "../connectAccounts";
-import {accountFor, allowCommands, commandsAllowed, companyAI} from "../autoWork";
+import {accountFor, allowCommands, autoRuns, commandsAllowed, companyAI} from "../autoWork";
+import {DeviceSignIn} from "./DeviceSignIn";
 import type {ConnectedAccount, Runtime} from "../connectivityTypes";
 
 const choices = [
@@ -43,6 +44,7 @@ export function QuickConnect({worldId}: {worldId: string}) {
     const roster = await ipc<{employees: {id: string; status: string}[]}>("palace_roster", {worldId});
     const fresh = await accountsApi.list(worldId);
     for (const e of roster.employees.filter(e => e.status === "active")) await accountFor(worldId, e.id, fresh);
+    autoRuns.connected(worldId);
     return "Connected. Everyone in this company now works with this AI, and new work starts by itself.";
   }
   const signIn = (choice: Choice) => step(async () => {
@@ -79,6 +81,7 @@ export function QuickConnect({worldId}: {worldId: string}) {
     <h3>AI connectors</h3>
     {current ? <p className="quick-connect-on"><span aria-hidden="true">●</span> Your employees work with <strong>{current.label}</strong>. Give work and they start right away.</p>
       : <p>No API key needed: sign in with Claude, ChatGPT or Google and every employee works with it. A key is optional.</p>}
+    {accounts && !current && <DeviceSignIn worldId={worldId} onConnected={() => void step(share)}/>}
     <ul className="connectors">{choices.map(c => {
       const signed = mine.find(a => a.runtime === c.runtime), key = keyed(c);
       return [<li key={c.runtime}>

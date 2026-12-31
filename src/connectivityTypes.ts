@@ -20,6 +20,7 @@ export interface Execution {
   runtime: string | null; working_directory: string | null; permission_mode: string | null;
   status: string; exit_code: number | null; output: string; error: string | null; started_at?: number | null; finished_at?: number | null;
   output_truncated?: boolean | null; error_truncated?: boolean | null;
+  cost_usd?: number | null; input_tokens?: number | null; output_tokens?: number | null;
 }
 export type EmployeeContext = { worldId: string; employeeId: string };
 export type MemoryContext = EmployeeContext & { projectId: string | null; workId: string | null };
@@ -50,6 +51,7 @@ export interface ConnectivityCommands {
   connectivity_set_model_enabled: Contract<Account & {modelId: string; enabled: boolean}, void>;
   connectivity_remove_account: Contract<Account, void>;
   connectivity_create_cli_account: Contract<{worldId: string; runtime: Runtime; label: string}, string>;
+  connectivity_use_device_account: Contract<{worldId: string; runtime: Runtime}, string>;
   connectivity_cli_login: Contract<Account, void>;
   connectivity_cli_status: Contract<Account, boolean>;
   connectivity_generate: Contract<Account & {worldId: string; modelId: string; system: string; prompt: string; employeeId: string | null} & ({workId:null} | {workId:string;workRevision:number}), string>;

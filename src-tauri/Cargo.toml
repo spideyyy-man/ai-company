@@ -13,6 +13,9 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.41.1", features = ["bundled", "backup"] }
+portable-pty = "0.9"
+# The Windows folder picker and question box, without a plugin that would replace window.confirm in the page.
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(windows)'.dependencies]

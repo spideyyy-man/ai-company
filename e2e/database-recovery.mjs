@@ -50,7 +50,7 @@ await visit(async page => {
     await page.setViewportSize({width,height:844});
     const [client,scroll] = await page.evaluate(() => [document.documentElement.clientWidth,document.documentElement.scrollWidth]);
     assert.ok(scroll <= client + 1, `Recovery settings overflow at ${width}px`);
-    const evidenceDir = path.resolve('docs/recovery');
+    const evidenceDir = path.join(scratch, 'shots');
     fs.mkdirSync(evidenceDir, {recursive:true});
     await page.locator('.database-recovery').screenshot({path:path.join(evidenceDir, `settings-${width}.png`)});
   }

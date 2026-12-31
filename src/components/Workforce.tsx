@@ -1,8 +1,8 @@
 import {countLabel} from "./countLabel";
 import {useWorkNavigation,EmployeeWork} from "./WorkNavigation";
-import { Activity, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { Activity, lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ipc as invoke } from "../connectIpc";
-import { Building2, UsersRound, Landmark, ClipboardList, History as HistoryIcon, Cable } from "lucide-react";
+import { Building2, UsersRound, Landmark, ClipboardList, History as HistoryIcon, Cable, CodeXml } from "lucide-react";
 import { ExecutionHistory } from "./ExecutionHistory";
 import { executionSessions } from "../executionSession";
 import { errorMessage } from "../api";
@@ -26,6 +26,8 @@ import { EmployeeAccess } from "./EmployeeAccess";
 import { EmployeeMemory } from "./EmployeeMemory";
 import { OperatingInstructions } from "./OperatingInstructions";
 const Hall = lazy(()=>import("./WorkforceHall"));
+const Studio = lazy(()=>import("../studio/Studio"));
+import {studio} from "../studio/open";
 export interface Department {id:string;name:string;revision:number;archived:boolean}
 export interface Employee {id:string;name:string;role:string;departmentId:string;mission:string;instructions:string;capacity:number;status:string;revision:number}
 interface Roster {departments:Department[];employees:Employee[];heads?:[string,string][]}
@@ -34,11 +36,23 @@ function EmployeeInitials({person}:{person:Employee}){
   const initials=person.name.trim().split(/\s+/).slice(0,2).map(part=>Array.from(part)[0]).join("").toUpperCase();
   return <span className="person-initials" aria-hidden="true">{initials}</span>
 }
-type Section="AI connections"|"People"|"Departments"|"Work"|"Runs"|"3D world";
+type Home="3D world"|"Studio";
+type Section=Home|"AI connections"|"People"|"Departments"|"Work"|"Runs";
+const homeKey="ai-company.home";
+const lastHome=():Home=>{try{return localStorage.getItem(homeKey)==="Studio"?"Studio":"3D world"}catch{return "3D world"}};
 export function values(e:FormEvent<HTMLFormElement>) {e.preventDefault(); return Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>}
 const elapsed=(since=Date.now())=>{const s=Math.floor((Date.now()-since)/1000);return s<60?s+"s":Math.floor(s/60)+"m "+s%60+"s"};
-export default function Workforce({worldId,archived,projects,projectCount,onProjectsChanged}:{onProjectsChanged?:()=>void;projectCount?:number;worldId:string;archived:boolean;accent:string;projects:{id:string;name:string}[]}) {
-  const [section,sectionTo]=useState<Section>("3D world");
+export default function Workforce({worldId,archived,projects,projectCount,onProjectsChanged}:{onProjectsChanged?:()=>void;projectCount?:number;worldId:string;archived:boolean;accent:string;projects:{id:string;name:string;folder?:string|null}[]}) {
+  const [home,setHome]=useState<Home>(lastHome),[section,sectionTo]=useState<Section>(home);
+  // Each of the two main views loads when it is first opened and then stays as it was left.
+  const [opened,open]=useState<Home[]>([home]);
+  useEffect(()=>{
+    if(section!=="3D world"&&section!=="Studio")return;
+    setHome(section);open(list=>list.includes(section)?list:[...list,section]);
+    try{localStorage.setItem(homeKey,section)}catch{/* the world opens next time */}
+  },[section]);
+  const asked=useSyncExternalStore(studio.subscribe,studio.current);
+  useEffect(()=>{if(asked)navigate("Studio")},[asked]);
   const execution=useSyncExternalStore(executionSessions.subscribe,()=>executionSessions.get(worldId));
   const [roster,setRoster]=useState<Roster|null>(null),[board,setBoard]=useState<Work[]>([]);
   const [tab,choose]=useState<string|null>(null),[edit,editing]=useState(false),[transition,changeState]=useState("");
@@ -52,6 +66,9 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
   const employee=roster?.employees.find(e=>e.id===tab);
   const [finished,announce]=useState<{id:string;text:string}[]>([]);
   const working=useSyncExternalStore(autoRuns.subscribe,autoRuns.list).filter(r=>r.worldId===worldId&&r.state!=="ready");
+  // The world shows who is really working right now, not only what was last saved.
+  const live=working.filter(r=>r.state==="working").map(r=>r.workId).join();
+  const liveBoard=useMemo(()=>live?board.map(w=>live.split(",").includes(w.id)?{...w,runs:[{state:"running",reason:"",created:""},...w.runs]}:w):board,[board,live]);
   const seen=useRef<Map<string,number>|null>(null);
   useEffect(()=>{
     const versions=new Map(board.map(w=>[w.id,w.deliveries.length]));
@@ -84,6 +101,12 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
     if(employee) invoke<History[]>("palace_employee_history",{worldId,id:employee.id}).then(rows=>{if(live)setHistory(rows)}).catch(e=>{if(live)fail(errorMessage(e))});
     return ()=>{live=false}
   },[worldId,employee?.id,employee?.revision]);
+  // The Studio has no room for old notices.
+  useEffect(()=>{
+    if(section!=="Studio"||!notice||busy)return;
+    const timer=setTimeout(()=>setNotice(""),6000);
+    return ()=>clearTimeout(timer);
+  },[section,notice,busy]);
   function act(cmd:string,args:Record<string,unknown>,message:string,onSaved?:()=>void){
     return run(()=>invoke(cmd,{worldId,...args}),message,onSaved,cmd==="palace_local_draft"?"Generating the draft…":"");
   }
@@ -136,7 +159,7 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
     ?employees.filter(e=>[e.name,e.role,location(e)].join(" ").toLowerCase().includes(filter.trim().toLowerCase())):[];
   return <section className="pal-workforce" aria-label="Organisation" data-sheet={section==="3D world"?undefined:section}>
     <header className="pw-heading"><h3>Organisation</h3><small>{countLabel(activeDepts.length,"department")} · {countLabel(employees.filter(e=>e.status!=="retired").length,"employee")}</small></header>
-    <nav className="pw-nav" aria-label="Organisation views">{([["People",UsersRound],["Departments",Building2],["Work",ClipboardList],["Runs",HistoryIcon],["3D world",Landmark],["AI connections",Cable]] as const).map(([name,Icon])=>
+    <nav className="pw-nav" aria-label="Organisation views">{([["Studio",CodeXml],["3D world",Landmark],["People",UsersRound],["Departments",Building2],["Work",ClipboardList],["Runs",HistoryIcon],["AI connections",Cable]] as const).map(([name,Icon])=>
       <button key={name} aria-pressed={section===name} onClick={()=>navigate(name)}><Icon size={16}/>{name}{name==="Work"&&toReview>0&&<span className="work-badge" aria-hidden="true" title={toReview+" ready for review"}>{toReview}</span>}</button>)}</nav>
     <div className="world-toasts">
     {error && <div role="alert">{error} <button onClick={()=>{fail("");refresh(n=>n+1)}}>Refresh</button></div>}
@@ -154,12 +177,14 @@ export default function Workforce({worldId,archived,projects,projectCount,onProj
     {execution.pending&&section!=="Work"&&<div className="connect-message" role="status">Task submitted for {execution.identity?.employee} using {execution.identity?.account}. <button type="button" onClick={()=>navigate("Work")}>View running task</button></div>}
     {!roster&&!error&&<p role="status">Opening organisation…</p>}
     </div>
-    {roster&&<><div className="pw-bar"><label>View department<select aria-label="View department" value={origin?.id??""} onChange={e=>setHallDept(e.target.value)}><option value="">Whole company</option>{activeDepts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div><Suspense fallback={<p>Loading hall…</p>}><Hall covered={section!=="3D world"} approvals={<section className="approvals" aria-label="Waiting for your approval">{board.filter(w=>w.state==="review"&&w.deliveries.length).map(w=><article key={w.id}><h5>{w.title}</h5>
+    {roster&&opened.includes("Studio")&&<Suspense fallback={<p role="status">Opening the Studio…</p>}><Studio shown={section==="Studio"} heads={roster.heads??[]} departments={activeDepts} {...{worldId,archived,projects,employees,board,busy,run,act}} onProjectsChanged={()=>onProjectsChanged?.()} onConnect={()=>navigate("AI connections")}
+      actions={[{name:"Go to the 3D world",run:()=>navigate("3D world")},{name:"Hire someone",run:()=>navigate("People")},{name:"AI connections",run:()=>navigate("AI connections")},{name:"All work",run:()=>navigate("Work")}]}/></Suspense>}
+    {roster&&opened.includes("3D world")&&<><div className="pw-bar"><label>View department<select aria-label="View department" value={origin?.id??""} onChange={e=>setHallDept(e.target.value)}><option value="">Whole company</option>{activeDepts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div><Suspense fallback={<p>Loading hall…</p>}><Hall covered={section!=="3D world"} approvals={<section className="approvals" aria-label="Waiting for your approval">{board.filter(w=>w.state==="review"&&w.deliveries.length).map(w=><article key={w.id}><h5>{w.title}</h5>
       <details><summary>Read the result (version {w.deliveries[0].version})</summary><pre>{w.deliveries[0].content}</pre></details>
       {!archived&&<ReviewCard work={w} {...{worldId,employees,busy,act}}/>}</article>)}
-      {!board.some(w=>w.state==="review"&&w.deliveries.length)&&<p>Nothing is waiting. Finished work appears here for you to accept or send back.</p>}</section>} connectAI={<QuickConnect worldId={worldId}/>} setupRoom={roomSetup} heads={roster.heads??[]} projectCount={projectCount} archived={archived} giveWork={giveWork} quickHire={quickHire} renderDepartmentDesk={departmentId=><WorkDesk worldId={worldId} departmentId={departmentId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} desk={<WorkDesk worldId={worldId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} employees={employees} departments={activeDepts} dept={origin?.id??""} board={board} onDept={setHallDept} onSelect={id=>{select(id,true);sectionTo("People")}}/></Suspense></>}
-    <div className="world-sheet" hidden={section==="3D world"}>
-    <header className="sheet-title"><strong>{section}</strong><button type="button" onClick={()=>navigate("3D world")}>Back to the world</button></header>
+      {!board.some(w=>w.state==="review"&&w.deliveries.length)&&<p>Nothing is waiting. Finished work appears here for you to accept or send back.</p>}</section>} connectAI={<QuickConnect worldId={worldId}/>} setupRoom={roomSetup} heads={roster.heads??[]} projectCount={projectCount} archived={archived} giveWork={giveWork} quickHire={quickHire} renderDepartmentDesk={departmentId=><WorkDesk worldId={worldId} departmentId={departmentId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} desk={<WorkDesk worldId={worldId} departments={activeDepts} {...{projects,employees,board,archived,busy,act}}/>} employees={employees} departments={activeDepts} dept={origin?.id??""} board={liveBoard} onDept={setHallDept} onSelect={id=>{select(id,true);sectionTo("People")}}/></Suspense></>}
+    <div className="world-sheet" hidden={section==="3D world"||section==="Studio"}>
+    <header className="sheet-title"><strong>{section}</strong><button type="button" onClick={()=>navigate(home)}>{home==="Studio"?"Back to the Studio":"Back to the world"}</button></header>
     {route&&<div className="work-location" ref={anchor} tabIndex={-1}>
       {navigation.backButton}
       <strong>{route.kind==="employee"?"Employee profile":route.kind==="runs"?"Runs":route.workId?"Assignment details":"Work"}</strong>

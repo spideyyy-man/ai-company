@@ -155,7 +155,7 @@ export default function WorkforceHall({projectCount,employees,departments,dept,b
  {directory&&<LobbyDirectory floors={floors} level={level} roster={roster} board={board} projectCount={projectCount} travel={travel}
    close={()=>{openDirectory(false);viewport.current?.querySelector("canvas")?.focus({preventScroll:true});}}/>}</>}
  {!lost&&hasWebGL()&&building!=="failed"?<Recovery><div ref={viewport} className="pal-viewport">
- <Canvas shadows="percentage" dpr={viewDpr()} camera={{position:[0,6.42,32],fov:65,near:.08,far:700}} gl={{antialias:true,alpha:false,toneMapping:NeutralToneMapping}} onCreated={({gl})=>{gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true;gl.domElement.addEventListener("webglcontextlost",()=>lose(true),{once:true})}}>
+ <Canvas frameloop={covered?"never":"always"} shadows="percentage" dpr={viewDpr()} camera={{position:[0,6.42,32],fov:65,near:.08,far:700}} gl={{antialias:true,alpha:false,toneMapping:NeutralToneMapping}} onCreated={({gl})=>{gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true;gl.domElement.addEventListener("webglcontextlost",()=>lose(true),{once:true})}}>
  <color attach="background" args={["#b8d5d8"]}/><fog attach="fog" args={["#c2cfd6",70,260]}/><hemisphereLight args={["#d5e7fc","#a09c94",.8]}/>
  <directionalLight position={sunPosition} color="#ffe0b2" intensity={2.35} castShadow shadow-mapSize={[3072,3072]} shadow-camera-left={-36} shadow-camera-right={36} shadow-camera-top={40} shadow-camera-bottom={-40} shadow-normalBias={.025}/>
  <Realism/>

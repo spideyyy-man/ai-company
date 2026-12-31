@@ -173,6 +173,11 @@ pub fn projects(conn: &Connection, id: &str, available: bool) -> Result<Vec<Proj
         .inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR.into())
 }
 
+/// Employees write in the project folder and it is saved before every run, so it must not hold everything the owner has.
+fn too_wide(folder: &std::path::Path, home: Option<&std::ffi::OsStr>) -> bool {
+    folder.parent().is_none() || home.and_then(|h| std::path::Path::new(h).canonicalize().ok()).is_some_and(|h| h.starts_with(folder))
+}
+
 pub fn set_project_folder(conn: &Connection, world: &str, project: &str, folder: &str) -> Result<(), String> {
     let valid: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM palace_world_projects l JOIN palace_worlds w ON w.id=l.world_id JOIN projects p ON p.id=l.project_id WHERE l.world_id=?1 AND l.project_id=?2 AND w.archived=0 AND p.status<>'archived')", params![world, project], |r| r.get(0)).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     if !valid { return Err("Choose a project linked to an active company.".into()); }
@@ -185,6 +190,7 @@ pub fn set_project_folder(conn: &Connection, world: &str, project: &str, folder:
         if !path.is_absolute() { return Err("Enter an absolute folder path.".into()); }
         let canonical = path.canonicalize().inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| "Folder does not exist or cannot be accessed.")?;
         if !canonical.is_dir() { return Err("The project path must be a folder.".into()); }
+        if too_wide(&canonical, std::env::var_os("USERPROFILE").as_deref()) { return Err("Choose the project's own folder, not a whole drive or your user folder.".into()); }
         let stored = canonical.to_str().ok_or("Folder path cannot be represented as text.")?;
         conn.execute("INSERT INTO project_folders(project_id,path) VALUES(?1,?2) ON CONFLICT(project_id) DO UPDATE SET path=excluded.path", params![project,stored]).inspect_err(|e| crate::errlog::record(e, file!(), line!())).map_err(|_| DB_ERROR)?;
     }
@@ -214,6 +220,14 @@ pub fn assign(conn: &Connection, id: &str, project: &str, attach: bool) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_drive_or_the_user_folder_is_not_a_project() {
+        let home = std::env::temp_dir().canonicalize().unwrap();
+        let wide = |folder: &std::path::Path| too_wide(folder, Some(home.as_os_str()));
+        assert!(wide(&home) && wide(home.parent().unwrap()) && wide(home.ancestors().last().unwrap()));
+        assert!(!wide(&home.join("project")));
+    }
 
     #[test]
     fn project_folder_requires_linked_active_company_and_valid_absolute_directory() {

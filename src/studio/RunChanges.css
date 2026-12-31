@@ -1,0 +1,14 @@
+.run-changes {display:grid;gap:4px;padding:8px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-1);font-size:13px;min-width:0}
+.run-changes header {display:flex;align-items:center;gap:8px}
+.run-changes header button {margin-inline-start:auto}
+.run-changes ul {list-style:none;margin:0;padding:0;display:grid;max-height:16rem;overflow:auto}
+.run-changes li {display:flex;align-items:center;gap:4px;min-width:0}
+.pal-workforce .run-changes :is(header,li) button:not(.primary-btn) {min-height:28px;padding:2px 8px;font-size:12px;background:transparent;border-color:transparent;color:var(--text-2)}
+.pal-workforce .run-changes :is(header,li) button:hover:not(:disabled) {background:var(--surface-3);color:var(--text-1)}
+.pal-workforce .run-changes .run-file:not(.primary-btn) {flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;font-size:13px;color:var(--text-1);opacity:1}
+.run-file .run-path {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run-file [data-kind] {flex:none;width:1.2em;font:600 12px var(--mono);color:var(--warning)}
+.run-file [data-kind=added],.run-added {color:var(--success)}
+.run-file [data-kind=deleted],.run-removed {color:var(--danger)}
+.run-file small {flex:none}
+.run-changes-note {font-size:13px;color:var(--text-3)}

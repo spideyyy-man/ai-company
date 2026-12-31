@@ -31,6 +31,7 @@ test("an instruction becomes a complete contract",()=>{
   expect(c.criteria).toContain("Redesign the pricing page");
   expect(c.details.brief).toBe("Redesign the pricing page. Keep it short.");
   expect(quickContract("x","Loads in 1s").criteria).toBe("Loads in 1s");
+  expect(quickContract("Create index.html: one page. Nothing else.").title).toBe("Create index.html: one page");
 });
 
 test("names match whole words only and long text is cut by characters",()=>{

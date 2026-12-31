@@ -1,5 +1,7 @@
 import {cloneElement,createContext,useContext,useId,useLayoutEffect,useRef,useState,type ButtonHTMLAttributes,type ReactElement,type ReactNode} from "react";
 import {LoaderCircle} from "lucide-react";
+import {ipc} from "../connectIpc";
+import {autoRuns} from "../autoWork";
 
 interface ControlProps {
   id?: string;
@@ -30,14 +32,19 @@ export function Button({variant="secondary",pending=false,className="",type="but
 }
 
 type Protection={dirty:boolean;busy:boolean};
+// Closing the window never asks the page, so the app is told when that would lose something.
+const report=(guards:Set<Protection>)=>void ipc("set_unsaved",{unsaved:Array.from(guards).some(g=>g.dirty)}).catch(()=>{});
 const GuardContext=createContext<Set<Protection>|null>(null);
+const NavigateContext=createContext<(action:()=>void)=>void>(action=>action());
+/** Asks first when the action would throw away unsaved work anywhere in the company. */
+export const useNavigate=()=>useContext(NavigateContext);
 export function useCompanyGuard(dirty:boolean,busy:boolean){
   const guards=useContext(GuardContext);
   useLayoutEffect(()=>{
     if(!guards || (!dirty&&!busy))return;
     const status={dirty,busy};
-    guards.add(status);
-    return ()=>{guards.delete(status)};
+    guards.add(status);report(guards);
+    return ()=>{guards.delete(status);report(guards)};
   },[guards,dirty,busy]);
 }
 
@@ -48,8 +55,10 @@ export function CompanyGuard({children}:{children:(navigate:(action:()=>void)=>v
   const pending=useRef<(()=>void)|null>(null);
   const busy=()=>Array.from(guards).some(item=>item.busy);
   useLayoutEffect(()=>{
+    report(guards);
     const protect=(event:BeforeUnloadEvent)=>{
-      if(guards.size){event.preventDefault();event.returnValue=true}
+      // Finished work is handed in by this page, so a reload would leave it lying.
+      if(guards.size||autoRuns.list().some(r=>r.state==="queued"||r.state==="working")){event.preventDefault();event.returnValue=true}
     };
     window.addEventListener("beforeunload",protect);
     return ()=>window.removeEventListener("beforeunload",protect);
@@ -68,7 +77,7 @@ export function CompanyGuard({children}:{children:(navigate:(action:()=>void)=>v
     if(discard && !busy())action?.();
   }
   return <GuardContext.Provider value={guards}>
-    {children(navigate)}
+    <NavigateContext.Provider value={navigate}>{children(navigate)}</NavigateContext.Provider>
     <dialog className="company-confirm" ref={dialog} aria-labelledby="guard-title" aria-describedby="guard-copy"
       onCancel={()=>{pending.current=null}}>
       <h2 id="guard-title">{notice?"Save in progress":"Discard unsaved changes?"}</h2>

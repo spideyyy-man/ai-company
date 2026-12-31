@@ -34,7 +34,7 @@ export function mentionedDepartment(text:string,departments:{id:string;name:stri
 // A plain instruction becomes a complete assignment contract; "done when" lines become the criteria.
 export function quickContract(instruction:string,doneWhen=""){
   const brief=clip(instruction.trim(),3000);
-  const title=(brief.split(/[\n.!?]/)[0].trim()||"New assignment");
+  const title=(brief.split(/\n|[.!?](?=\s|$)/)[0].trim()||"New assignment");
   const short=clip(title,200);
   const criteria=clip(doneWhen.trim(),1500)||"The result does what was asked: "+short;
   return {title:short,criteria,details:{version:1 as const,brief,inputs:"",deliverable:clip("A written result for review that completes: "+short,1000),priority:"normal" as const,dependencies:[] as string[]}};

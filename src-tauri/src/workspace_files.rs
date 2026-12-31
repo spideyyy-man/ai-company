@@ -1,4 +1,4 @@
-//! Read-only project directory browsing confined to the approved project root.
+//! Project browsing and editing confined to the approved project root.
 //!
 //! Confinement model (Windows only; every other platform fails closed):
 //! - Every directory from the volume root down to the listed folder is opened with
@@ -14,6 +14,8 @@
 //!   instead of falling back to pathname traversal.
 //! - The file viewer pins the parent folder chain the same way, then opens the file through
 //!   that pinned path with the same flags and checks, and reads only from its handle.
+//! - Saving pins and checks the same way, compares the file with what the editor opened and
+//!   writes through that one handle, so an edit made elsewhere is never silently replaced.
 //! This limits this browser operation only. It does not sandbox worker processes.
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -30,10 +32,12 @@ pub struct FileContent {
     pub text: String,
     pub truncated: bool,
     pub size: u64,
+    /// Whole and valid UTF-8, so saving it back cannot damage it.
+    pub editable: bool,
 }
 
 const MAX_ENTRIES: usize = 1000;
-const MAX_READ: usize = 256 * 1024;
+const MAX_READ: usize = 1024 * 1024;
 const BINARY_PROBE: usize = 8 * 1024;
 const MAX_DEPTH: usize = 64;
 
@@ -88,15 +92,15 @@ fn parse_root(root: &str) -> Result<(char, Vec<String>), String> {
 #[cfg(windows)]
 mod confined {
     use super::{WorkspaceEntry, MAX_ENTRIES};
-    use std::io::Read;
+    use std::io::{Read, Seek, Write};
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FileAttributeTagInfo, FileFullDirectoryInfo, FileFullDirectoryRestartInfo,
+        CreateDirectoryW, CreateFileW, FileAttributeTagInfo, CREATE_NEW, FileFullDirectoryInfo, FileFullDirectoryRestartInfo,
         GetFileInformationByHandleEx, GetFinalPathNameByHandleW, FILE_ATTRIBUTE_DIRECTORY,
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS,
         FILE_FLAG_OPEN_REPARSE_POINT, FILE_FULL_DIR_INFO, FILE_LIST_DIRECTORY, FILE_NAME_NORMALIZED,
-        FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, SYNCHRONIZE, VOLUME_NAME_DOS,
+        FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_DATA, OPEN_EXISTING, SYNCHRONIZE, VOLUME_NAME_DOS,
     };
 
     /// The held chain of directory handles. Dropping it closes every handle.
@@ -174,27 +178,62 @@ mod confined {
         Ok(ConfinedDir { _ancestors: held, target, path: expected })
     }
 
-    /// Reads up to `limit` bytes of the plain file `name` inside the pinned directory.
-    /// Returns the bytes read and the file's size.
-    pub fn read(dir: &ConfinedDir, name: &str, limit: u64) -> Result<(Vec<u8>, u64), String> {
+    /// Opens the plain file `name` inside the pinned directory with the given access and mode.
+    fn open_file(dir: &ConfinedDir, name: &str, access: u32, share: u32, mode: u32) -> Result<std::fs::File, String> {
         let fail = || String::from("File is unavailable, linked or outside the project.");
         let expected = format!("{}\\{name}", dir.path.trim_end_matches('\\'));
         let wide: Vec<u16> = expected.encode_utf16().chain(Some(0)).collect();
-        // SAFETY: as in open_dir. FILE_SHARE_DELETE is omitted so the file cannot be swapped while read.
+        // SAFETY: as in open_dir. FILE_SHARE_DELETE is omitted so the file cannot be swapped while open.
         let handle = unsafe {
-            CreateFileW(wide.as_ptr(), FILE_READ_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                std::ptr::null(), OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, std::ptr::null_mut())
+            CreateFileW(wide.as_ptr(), access | FILE_READ_ATTRIBUTES | SYNCHRONIZE, share,
+                std::ptr::null(), mode, FILE_FLAG_OPEN_REPARSE_POINT, std::ptr::null_mut())
         };
         if handle == INVALID_HANDLE_VALUE || handle.is_null() { return Err(fail()); }
         // SAFETY: a valid handle that we exclusively own from here on.
         let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
         if !attributes(&handle).is_some_and(|a| a & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) == 0) { return Err(fail()); }
         if !final_path(&handle).is_some_and(|actual| same_path(&actual, &expected)) { return Err(fail()); }
-        let file = std::fs::File::from(handle);
+        Ok(std::fs::File::from(handle))
+    }
+
+    /// Reads up to `limit` bytes of the plain file `name` inside the pinned directory.
+    /// Returns the bytes read and the file's size.
+    pub fn read(dir: &ConfinedDir, name: &str, limit: u64) -> Result<(Vec<u8>, u64), String> {
+        let file = open_file(dir, name, FILE_READ_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING)?;
         let size = file.metadata().map_err(|_| "Unable to read the file.")?.len();
         let mut bytes = Vec::new();
         file.take(limit).read_to_end(&mut bytes).map_err(|_| "Unable to read the file.")?;
         Ok((bytes, size))
+    }
+
+    /// Replaces the file's content if it still holds `expected`; false when it changed meanwhile.
+    pub fn save(dir: &ConfinedDir, name: &str, expected: &[u8], content: &[u8]) -> Result<bool, String> {
+        // Others may read but not write between the comparison and the write.
+        let mut file = open_file(dir, name, FILE_READ_DATA | FILE_WRITE_DATA, FILE_SHARE_READ, OPEN_EXISTING)
+            .map_err(|_| "This file cannot be saved right now. It may be read-only or in use by another program.")?;
+        let mut now = Vec::new();
+        (&mut file).take(expected.len() as u64 + 1).read_to_end(&mut now).map_err(|_| "Unable to read the file.")?;
+        if now != expected { return Ok(false); }
+        let write = |file: &mut std::fs::File, bytes: &[u8]| -> std::io::Result<()> {
+            file.rewind()?; file.write_all(bytes)?; file.set_len(bytes.len() as u64)?; file.sync_all()
+        };
+        if let Err(e) = write(&mut file, content) {
+            // A half-written file is worse than the old one: put the old one back if the disk still lets us.
+            let back = write(&mut file, &now).is_ok();
+            crate::errlog::record(&e, file!(), line!());
+            return Err(if back { "The file could not be saved, so it was left as it was. Your text is still in the editor.".into() }
+                else { "The file could not be saved and may now be incomplete. Your text is still in the editor; save it again or copy it somewhere safe.".into() });
+        }
+        Ok(true)
+    }
+
+    /// Creates an empty file, or a folder, that does not exist yet.
+    pub fn create(dir: &ConfinedDir, name: &str, folder: bool) -> Result<(), String> {
+        let taken = "Could not create it. Something with this name may already exist.";
+        if !folder { return open_file(dir, name, FILE_WRITE_DATA, FILE_SHARE_READ, CREATE_NEW).map(|_| ()).map_err(|_| taken.into()); }
+        let wide: Vec<u16> = format!("{}\\{name}", dir.path.trim_end_matches('\\')).encode_utf16().chain(Some(0)).collect();
+        // SAFETY: `wide` is NUL-terminated and outlives the call; the parent chain is pinned.
+        if unsafe { CreateDirectoryW(wide.as_ptr(), std::ptr::null()) } == 0 { Err(taken.into()) } else { Ok(()) }
     }
 
     /// Lists the pinned directory from its handle.
@@ -243,13 +282,18 @@ mod confined {
     }
 }
 
-/// The approved root of a project the active company is linked to.
-fn project_root(conn: &Connection, world: &str, project: &str) -> Result<(char, Vec<String>), String> {
+/// The saved folder of a project the active company is linked to.
+pub fn folder(conn: &Connection, world: &str, project: &str) -> Result<String, String> {
     let folder: Option<String> = conn.query_row(
         "SELECT f.path FROM project_folders f JOIN palace_world_projects l ON l.project_id=f.project_id JOIN palace_worlds w ON w.id=l.world_id WHERE l.world_id=?1 AND l.project_id=?2 AND w.archived=0",
         params![world, project], |row| row.get(0),
     ).optional().map_err(|_| "Project access could not be checked.")?;
-    parse_root(&folder.ok_or("Connect an active company and project folder first.")?)
+    folder.ok_or_else(|| "Connect an active company and project folder first.".into())
+}
+
+/// The approved root of a project the active company is linked to.
+fn project_root(conn: &Connection, world: &str, project: &str) -> Result<(char, Vec<String>), String> {
+    parse_root(&folder(conn, world, project)?)
 }
 
 pub fn list(conn: &Connection, world: &str, project: &str, relative: &str) -> Result<Vec<WorkspaceEntry>, String> {
@@ -262,6 +306,48 @@ pub fn read(conn: &Connection, world: &str, project: &str, relative: &str) -> Re
     let mut folders = parse_relative(relative)?;
     let name = folders.pop().ok_or("Choose a file inside the project.")?;
     read_confined(drive, &root, &folders, &name)
+}
+
+/// Saves an edited file; false when someone else changed it after it was opened.
+pub fn save(conn: &Connection, world: &str, project: &str, relative: &str, expected: &str, content: &str) -> Result<bool, String> {
+    if content.len() > MAX_READ { return Err("Files up to 1 MB can be edited here.".into()); }
+    let (drive, root) = project_root(conn, world, project)?;
+    let mut folders = parse_relative(relative)?;
+    let name = folders.pop().ok_or("Choose a file inside the project.")?;
+    save_confined(drive, &root, &folders, &name, expected, content)
+}
+
+pub fn create(conn: &Connection, world: &str, project: &str, relative: &str, folder: bool) -> Result<(), String> {
+    let (drive, root) = project_root(conn, world, project)?;
+    let mut folders = parse_relative(relative)?;
+    let name = folders.pop().ok_or("Enter a name.")?;
+    create_confined(drive, &root, &folders, &name, folder)
+}
+
+/// A file's bytes for the local preview, confined like every other read.
+pub fn bytes(root: &str, relative: &str, limit: usize) -> Result<Vec<u8>, String> {
+    let (drive, root) = parse_root(root)?;
+    let mut folders = parse_relative(relative)?;
+    let name = folders.pop().ok_or("Choose a file inside the project.")?;
+    bytes_confined(drive, &root, &folders, &name, limit)
+}
+
+#[cfg(windows)]
+fn bytes_confined(drive: char, root: &[String], folders: &[String], name: &str, limit: usize) -> Result<Vec<u8>, String> {
+    let dir = confined::open(drive, root, folders)?;
+    let (bytes, size) = confined::read(&dir, name, limit as u64)?;
+    if size > limit as u64 { return Err("This file is too large to preview.".into()); }
+    Ok(bytes)
+}
+
+#[cfg(windows)]
+fn save_confined(drive: char, root: &[String], folders: &[String], name: &str, expected: &str, content: &str) -> Result<bool, String> {
+    confined::save(&confined::open(drive, root, folders)?, name, expected.as_bytes(), content.as_bytes())
+}
+
+#[cfg(windows)]
+fn create_confined(drive: char, root: &[String], folders: &[String], name: &str, folder: bool) -> Result<(), String> {
+    confined::create(&confined::open(drive, root, folders)?, name, folder)
 }
 
 #[cfg(windows)]
@@ -281,7 +367,8 @@ fn read_confined(drive: char, root: &[String], folders: &[String], name: &str) -
     if bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) { return Err("This file is not text and cannot be shown.".into()); }
     let truncated = bytes.len() > MAX_READ;
     bytes.truncate(MAX_READ);
-    Ok(FileContent { name: name.to_owned(), text: String::from_utf8_lossy(&bytes).into_owned(), truncated, size })
+    let editable = !truncated && std::str::from_utf8(&bytes).is_ok();
+    Ok(FileContent { name: name.to_owned(), text: String::from_utf8_lossy(&bytes).into_owned(), truncated, size, editable })
 }
 
 #[cfg(not(windows))]
@@ -292,6 +379,21 @@ fn list_confined(_: char, _: &[String], _: &[String]) -> Result<Vec<WorkspaceEnt
 #[cfg(not(windows))]
 fn read_confined(_: char, _: &[String], _: &[String], _: &str) -> Result<FileContent, String> {
     Err("Project browsing is only supported on Windows.".into())
+}
+
+#[cfg(not(windows))]
+fn bytes_confined(_: char, _: &[String], _: &[String], _: &str, _: usize) -> Result<Vec<u8>, String> {
+    Err("Project browsing is only supported on Windows.".into())
+}
+
+#[cfg(not(windows))]
+fn save_confined(_: char, _: &[String], _: &[String], _: &str, _: &str, _: &str) -> Result<bool, String> {
+    Err("Project editing is only supported on Windows.".into())
+}
+
+#[cfg(not(windows))]
+fn create_confined(_: char, _: &[String], _: &[String], _: &str, _: bool) -> Result<(), String> {
+    Err("Project editing is only supported on Windows.".into())
 }
 
 #[cfg(all(test, windows))]
@@ -488,5 +590,32 @@ mod tests {
         }
         c.execute("UPDATE palace_worlds SET archived=1,revision=revision+1 WHERE id='read-a'", []).unwrap();
         assert!(read(&c, "read-a", "read-p", "inside/visible.txt").is_err(), "archived company");
+    }
+
+    #[test]
+    fn saving_replaces_only_what_the_editor_opened_and_stays_confined() {
+        let (_t, project, outside) = fixture();
+        let (drive, root) = parse_root(project.to_str().unwrap()).unwrap();
+        let inside = ["inside".to_string()];
+        let save = |folders: &[String], name: &str, was: &str, now: &str| save_confined(drive, &root, folders, name, was, now);
+        assert_eq!(save(&inside, "visible.txt", "fixture", "né\r\n"), Ok(true));
+        assert_eq!(std::fs::read(project.join("inside/visible.txt")).unwrap(), "né\r\n".as_bytes());
+        for stale in ["fixture", "n", "né\r\n and more"] {
+            assert_eq!(save(&inside, "visible.txt", stale, "lost"), Ok(false), "{stale:?}");
+        }
+        assert_eq!(std::fs::read(project.join("inside/visible.txt")).unwrap(), "né\r\n".as_bytes());
+        assert!(save(&inside, "missing.txt", "", "x").is_err(), "saving never creates a file");
+        assert!(junction(&project.join("link"), &outside), "mklink /J failed");
+        assert!(save(&["link".into()], "secret-outside.txt", "", "x").is_err());
+        assert!(create_confined(drive, &root, &["link".into()], "new.txt", false).is_err());
+        create_confined(drive, &root, &inside, "new.txt", false).unwrap();
+        create_confined(drive, &root, &inside, "more", true).unwrap();
+        assert!(create_confined(drive, &root, &inside, "new.txt", false).is_err(), "an existing file is never emptied");
+        assert!(create_confined(drive, &root, &inside, "more", true).is_err());
+        assert_eq!(names(&project, "inside").unwrap(), ["more", "new.txt", "visible.txt"]);
+        assert!(outside.read_dir().unwrap().all(|e| e.unwrap().file_name() != "new.txt"));
+        std::fs::write(project.join("inside/latin.txt"), [b'a', 0xe9]).unwrap();
+        assert!(!read_file(&project, "inside/latin.txt").unwrap().editable, "saving would damage other encodings");
+        assert!(read_file(&project, "inside/visible.txt").unwrap().editable);
     }
 }
